@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/budget_calc.dart';
@@ -153,13 +154,7 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
       child: Row(
         children: [
-          const Text.rich(
-            TextSpan(
-              text: 'Finny',
-              children: [TextSpan(text: '.', style: TextStyle(color: FinnyColors.green))],
-            ),
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: 0.5),
-          ),
+          SvgPicture.asset('assets/finny.svg', width: 36, height: 36),
           const Spacer(),
           Material(
             color: FinnyColors.card,
