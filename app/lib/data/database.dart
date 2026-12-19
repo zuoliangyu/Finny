@@ -1,0 +1,107 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// 数据库结构与默认数据。
+class FinnyDatabase {
+  static const version = 1;
+
+  static Future<Database> open(DatabaseFactory factory, String path) {
+    return factory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: version,
+        onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
+        onCreate: (db, _) => _create(db),
+      ),
+    );
+  }
+
+  static Future<void> _create(Database db) async {
+    final batch = db.batch();
+    batch.execute('''
+      CREATE TABLE categories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        icon TEXT NOT NULL,
+        color INTEGER NOT NULL,
+        keywords TEXT NOT NULL DEFAULT '',
+        sort INTEGER NOT NULL DEFAULT 0,
+        is_fallback INTEGER NOT NULL DEFAULT 0
+      )''');
+    batch.execute('''
+      CREATE TABLE transactions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        amount INTEGER NOT NULL CHECK (amount > 0),
+        note TEXT NOT NULL DEFAULT '',
+        category_id INTEGER NOT NULL REFERENCES categories(id),
+        occurred_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        origin TEXT NOT NULL DEFAULT 'manual',
+        class_source TEXT NOT NULL DEFAULT 'manual'
+      )''');
+    batch.execute('CREATE INDEX idx_tx_time ON transactions(occurred_at)');
+    batch.execute('CREATE INDEX idx_tx_category ON transactions(category_id, occurred_at)');
+    batch.execute('''
+      CREATE TABLE learned (
+        key TEXT PRIMARY KEY,
+        category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+        hits INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL
+      )''');
+    // 预算按「从哪个周期开始生效」记录，往期保持当时的金额。
+    batch.execute('''
+      CREATE TABLE budget_changes (
+        period_key TEXT PRIMARY KEY,
+        amount INTEGER NOT NULL CHECK (amount >= 0)
+      )''');
+    for (var i = 0; i < defaultCategories.length; i++) {
+      final c = defaultCategories[i];
+      batch.insert('categories', {
+        'name': c.name,
+        'icon': c.icon,
+        'color': c.color,
+        'keywords': c.keywords.join(','),
+        'sort': i,
+        'is_fallback': c.fallback ? 1 : 0,
+      });
+    }
+    await batch.commit(noResult: true);
+  }
+}
+
+class DefaultCategory {
+  const DefaultCategory(this.name, this.icon, this.color, this.keywords, {this.fallback = false});
+  final String name;
+  final String icon;
+  final int color;
+  final List<String> keywords;
+  final bool fallback;
+}
+
+const defaultCategories = <DefaultCategory>[
+  DefaultCategory('餐饮', '餐', 0xFFC46A24, [
+    '饭', '餐', '外卖', '奶茶', '咖啡', '火锅', '烧烤', '面', '粉', '饺子', '包子', '早点',
+    '麦当劳', '肯德基', '星巴克', '瑞幸', '饿了么', '美团外卖', '食堂', '夜宵', '宵夜', '小吃', '甜品',
+  ]),
+  DefaultCategory('交通', '交', 0xFF3B6AA8, [
+    '地铁', '公交', '打车', '滴滴', '出租', '高铁', '火车', '动车', '机票', '航班', '加油', '停车',
+    '过路费', '共享单车', '单车', '充电桩',
+  ]),
+  DefaultCategory('购物', '购', 0xFFB8455C, [
+    '淘宝', '京东', '拼多多', '天猫', '衣服', '鞋', '裤', '外套', '包包', '数码', '耳机', '手机壳',
+  ]),
+  DefaultCategory('日用', '日', 0xFF2F7D5B, [
+    '超市', '便利店', '盒马', '纸巾', '洗衣液', '牙膏', '洗发水', '沐浴露', '日用品', '垃圾袋', '水果', '买菜', '菜市场',
+  ]),
+  DefaultCategory('娱乐', '娱', 0xFF6A5ACD, [
+    '电影', '游戏', 'ktv', '演唱会', '剧本杀', '密室', '会员', '视频会员', '网吧', '景点', '门票',
+  ]),
+  DefaultCategory('居住', '住', 0xFF8A6A3C, [
+    '房租', '水费', '电费', '燃气', '煤气', '物业', '宽带', '暖气',
+  ]),
+  DefaultCategory('通讯', '讯', 0xFF4F7C8A, ['话费', '流量', '充值话费']),
+  DefaultCategory('医疗', '医', 0xFF2D8790, ['医院', '挂号', '药店', '买药', '体检', '牙医', '门诊']),
+  DefaultCategory('宠物', '宠', 0xFFB07D12, ['猫粮', '狗粮', '猫砂', '宠物', '驱虫', '疫苗']),
+  DefaultCategory('学习', '学', 0xFF5B6B80, ['书', '课程', '培训', '考试', '文具']),
+  DefaultCategory('人情', '情', 0xFFA8637D, ['红包', '礼物', '份子钱', '请客']),
+  DefaultCategory('其他', '其', 0xFF7D847F, [], fallback: true),
+];

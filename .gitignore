@@ -1,6 +1,13 @@
 # 参考项目，不纳入版本管理
 /example/
 
+# Flutter 构建产物与工具缓存
+/app/build/
+/app/.dart_tool/
+/app/.flutter-plugins
+/app/.flutter-plugins-dependencies
+/app/pubspec.lock
+
 # CodeGraph 索引
 .codegraph/
 
@@ -10,6 +17,7 @@ Thumbs.db
 desktop.ini
 .idea/
 *.iml
+.vscode/
 
 # 本地密钥
 .env

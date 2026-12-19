@@ -1,0 +1,534 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../data/models.dart';
+import '../services/ai_client.dart';
+import '../state/app_state.dart';
+import 'budget_page.dart';
+import 'theme.dart';
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key, required this.state});
+  final AppState state;
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late final TextEditingController _base;
+  late final TextEditingController _key;
+  late final TextEditingController _model;
+  bool _showKey = false;
+  bool _testing = false;
+  String? _testResult;
+  bool _testOk = false;
+
+  AppState get state => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = state.settings;
+    _base = TextEditingController(text: s.aiBaseUrl);
+    _key = TextEditingController(text: s.aiKey);
+    _model = TextEditingController(text: s.aiModel);
+  }
+
+  @override
+  void dispose() {
+    _base.dispose();
+    _key.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  AiConfig get _config => AiConfig(baseUrl: _base.text, apiKey: _key.text, model: _model.text);
+
+  Future<void> _saveAi() async {
+    try {
+      await state.updateSettings(state.settings.copyWith(
+        aiBaseUrl: _base.text.trim(),
+        aiKey: _key.text.trim(),
+        aiModel: _model.text.trim(),
+      ));
+      if (mounted) showSnack(context, 'AI 设置已保存');
+    } catch (e) {
+      if (mounted) showSnack(context, '保存失败：$e');
+    }
+  }
+
+  Future<void> _test() async {
+    if (!_config.isComplete) {
+      setState(() {
+        _testOk = false;
+        _testResult = '请先填写接口地址、API Key 和模型名';
+      });
+      return;
+    }
+    setState(() {
+      _testing = true;
+      _testResult = null;
+    });
+    try {
+      final text = await state.testAi(_config);
+      if (!mounted) return;
+      setState(() {
+        _testOk = true;
+        _testResult = text;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _testOk = false;
+        _testResult = e.toString();
+      });
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  void _open(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        final s = state.settings;
+        return Scaffold(
+          appBar: AppBar(title: const Text('设置')),
+          body: Narrow(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+              children: [
+                FCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                  child: InkWell(
+                    onTap: () => _open(BudgetPage(state: state)),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14),
+                      child: Row(children: [
+                        Expanded(child: Text('月预算', style: TextStyle(fontSize: 15))),
+                        Text('›', style: TextStyle(color: FinnyColors.ink2, fontSize: 18)),
+                      ]),
+                    ),
+                  ),
+                ),
+                _groupTitle('AI 接口（任意兼容 OpenAI 的接口）'),
+                FCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _label('接口地址（Base URL）'),
+                      TextField(controller: _base, decoration: const InputDecoration(hintText: 'https://api.deepseek.com/v1')),
+                      const SizedBox(height: 12),
+                      _label('API Key'),
+                      TextField(
+                        controller: _key,
+                        obscureText: !_showKey,
+                        decoration: InputDecoration(
+                          hintText: 'sk-...',
+                          suffixIcon: IconButton(
+                            icon: Icon(_showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
+                            onPressed: () => setState(() => _showKey = !_showKey),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _label('模型名'),
+                      TextField(controller: _model, decoration: const InputDecoration(hintText: 'deepseek-chat')),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _testing ? null : _test,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: FinnyColors.green,
+                                side: const BorderSide(color: FinnyColors.green),
+                                minimumSize: const Size.fromHeight(42),
+                              ),
+                              child: Text(_testing ? '测试中…' : '测试连接'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: _saveAi,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: FinnyColors.green,
+                                minimumSize: const Size.fromHeight(42),
+                              ),
+                              child: const Text('保存'),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_testResult != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Text(
+                            '${_testOk ? '✓ ' : '✗ '}$_testResult',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12.5, color: _testOk ? FinnyColors.green : FinnyColors.red),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Key 保存在本机系统密钥库里。每次只把这一句描述和分类名单发给 AI，不发金额和其他账本数据。',
+                        style: TextStyle(fontSize: 12, color: FinnyColors.ink3, height: 1.5),
+                      ),
+                    ],
+                  ),
+                ),
+                FCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('只在本地匹配不上时调用 AI', style: TextStyle(fontSize: 15)),
+                            SizedBox(height: 2),
+                            Text('关掉后，关键词没命中历史时也先问 AI',
+                                style: TextStyle(fontSize: 12, color: FinnyColors.ink3)),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: s.aiOnlyWhenLocalMisses,
+                        activeThumbColor: Colors.white,
+                        activeTrackColor: FinnyColors.green,
+                        onChanged: (v) => state.updateSettings(s.copyWith(aiOnlyWhenLocalMisses: v)),
+                      ),
+                    ],
+                  ),
+                ),
+                Row(
+                  children: [
+                    Expanded(child: _groupTitle('分类')),
+                    TextButton(
+                      onPressed: () => _open(CategoryManagePage(state: state)),
+                      child: const Text('管理 ›'),
+                    ),
+                  ],
+                ),
+                FCard(
+                  child: Wrap(
+                    spacing: 4,
+                    runSpacing: 12,
+                    children: [
+                      for (final c in state.categories)
+                        SizedBox(
+                          width: 72,
+                          child: Column(children: [
+                            CategoryBadge(icon: c.icon, color: c.color),
+                            const SizedBox(height: 5),
+                            Text(c.name, style: const TextStyle(fontSize: 12, color: FinnyColors.ink2)),
+                          ]),
+                        ),
+                    ],
+                  ),
+                ),
+                _groupTitle('学到的分类（${state.learned.length}）'),
+                FCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+                  child: _learnedList(),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _learnedList() {
+    if (state.learned.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16),
+        child: Text('保存记录后，这里会列出「描述 → 分类」，下次直接沿用。',
+            style: TextStyle(color: FinnyColors.ink3, fontSize: 13)),
+      );
+    }
+    final items = state.learned.take(50).toList();
+    return Column(
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const Divider(),
+          _learnedRow(items[i]),
+        ],
+        if (state.learned.length > 50)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),
+            child: Text('只显示最近 50 条', style: TextStyle(fontSize: 12, color: FinnyColors.ink3)),
+          ),
+      ],
+    );
+  }
+
+  Widget _learnedRow(LearnedMapping m) {
+    final c = state.categoryById(m.categoryId);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(child: Text(m.key, style: const TextStyle(fontSize: 14), overflow: TextOverflow.ellipsis)),
+          const Text(' → ', style: TextStyle(color: FinnyColors.ink3)),
+          CategoryBadge(icon: c.icon, color: c.color, size: 22),
+          const SizedBox(width: 6),
+          Text(c.name, style: const TextStyle(fontSize: 14)),
+          const SizedBox(width: 8),
+          Text('${m.hits} 次', style: const TextStyle(fontSize: 12, color: FinnyColors.ink3)),
+          IconButton(
+            tooltip: '忘掉',
+            icon: const Icon(Icons.close, size: 16, color: FinnyColors.ink3),
+            onPressed: () => state.forget(m.key),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _groupTitle(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
+        child: Text(text, style: const TextStyle(fontSize: 13, color: FinnyColors.ink3)),
+      );
+
+  Widget _label(String text) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(text, style: const TextStyle(fontSize: 13, color: FinnyColors.ink2)),
+      );
+}
+
+/// 分类列表：编辑名称、图标字、颜色和关键词。
+class CategoryManagePage extends StatelessWidget {
+  const CategoryManagePage({super.key, required this.state});
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: state,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(title: const Text('分类管理')),
+        floatingActionButton: FloatingActionButton.extended(
+          backgroundColor: FinnyColors.green,
+          foregroundColor: Colors.white,
+          onPressed: () => _edit(context, null),
+          icon: const Icon(Icons.add),
+          label: const Text('新建分类'),
+        ),
+        body: Narrow(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 90),
+            children: [
+              for (final c in state.categories)
+                FCard(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                  child: InkWell(
+                    onTap: () => _edit(context, c),
+                    child: Row(
+                      children: [
+                        CategoryBadge(icon: c.icon, color: c.color),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(c.name + (c.isFallback ? '（兜底，不能删除）' : ''),
+                                  style: const TextStyle(fontSize: 15)),
+                              const SizedBox(height: 3),
+                              Text(
+                                c.keywords.isEmpty ? '没有关键词' : c.keywords.join('、'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: FinnyColors.ink3),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right, color: FinnyColors.ink3),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _edit(BuildContext context, Category? c) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _CategoryDialog(state: state, category: c),
+    );
+  }
+}
+
+const categoryPalette = <int>[
+  0xFFC46A24, 0xFF3B6AA8, 0xFFB8455C, 0xFF2F7D5B, 0xFF6A5ACD, 0xFF8A6A3C,
+  0xFF4F7C8A, 0xFF2D8790, 0xFFB07D12, 0xFF5B6B80, 0xFFA8637D, 0xFF7D847F,
+];
+
+class _CategoryDialog extends StatefulWidget {
+  const _CategoryDialog({required this.state, this.category});
+  final AppState state;
+  final Category? category;
+
+  @override
+  State<_CategoryDialog> createState() => _CategoryDialogState();
+}
+
+class _CategoryDialogState extends State<_CategoryDialog> {
+  late final TextEditingController _name;
+  late final TextEditingController _icon;
+  late final TextEditingController _keywords;
+  late int _color;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final c = widget.category;
+    _name = TextEditingController(text: c?.name ?? '');
+    _icon = TextEditingController(text: c?.icon ?? '');
+    _keywords = TextEditingController(text: c?.keywords.join('、') ?? '');
+    _color = c?.color ?? categoryPalette.first;
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _icon.dispose();
+    _keywords.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = '请填写名称');
+      return;
+    }
+    final duplicate = widget.state.categories.any((c) => c.name == name && c.id != widget.category?.id);
+    if (duplicate) {
+      setState(() => _error = '已有同名分类');
+      return;
+    }
+    final icon = _icon.text.trim().isEmpty ? name.characters.first : _icon.text.trim().characters.first;
+    await widget.state.saveCategory(
+      id: widget.category?.id,
+      name: name,
+      icon: icon,
+      color: _color,
+      keywords: Category.splitKeywords(_keywords.text),
+    );
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _delete() async {
+    final c = widget.category!;
+    final count = await widget.state.repo.countTxnsInCategory(c.id);
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('删除「${c.name}」？'),
+        content: Text(count == 0 ? '这个分类下没有记录。' : '这个分类下的 $count 条记录会移到「其他」。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除', style: TextStyle(color: FinnyColors.red)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await widget.state.deleteCategory(c.id);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.category;
+    return AlertDialog(
+      title: Text(c == null ? '新建分类' : '编辑分类'),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: TextField(controller: _name, decoration: const InputDecoration(labelText: '名称')),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: _icon,
+                    decoration: const InputDecoration(labelText: '图标字'),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final color in categoryPalette)
+                  GestureDetector(
+                    onTap: () => setState(() => _color = color),
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: Color(color),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: color == _color ? FinnyColors.ink : Colors.transparent, width: 2.5),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _keywords,
+              minLines: 2,
+              maxLines: 4,
+              decoration: const InputDecoration(
+                labelText: '关键词（用顿号、逗号或空格分隔）',
+                alignLabelWithHint: true,
+              ),
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(_error!, style: const TextStyle(color: FinnyColors.red, fontSize: 12.5)),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        if (c != null && !c.isFallback)
+          TextButton(onPressed: _delete, child: const Text('删除', style: TextStyle(color: FinnyColors.red))),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+        FilledButton(
+          onPressed: _save,
+          style: FilledButton.styleFrom(backgroundColor: FinnyColors.green),
+          child: const Text('保存'),
+        ),
+      ],
+    );
+  }
+}
