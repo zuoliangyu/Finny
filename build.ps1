@@ -17,7 +17,7 @@ $appDir = Join-Path $root 'app'
 # ---- 环境 ----
 $env:PUB_HOSTED_URL          = 'https://pub.flutter-io.cn'
 $env:FLUTTER_STORAGE_BASE_URL = 'https://storage.flutter-io.cn'
-$env:JAVA_HOME                = 'E:\path\java\jdk1.8.0_202'  # 调整成你的 JDK 路径
+$env:JAVA_HOME                = 'E:\path\Java\jdk-17.0.21.103-hotspot'
 
 # Flutter 加进 PATH（如果还没加）
 if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
@@ -38,7 +38,7 @@ try {
     if ($buildAndroid) {
         Write-Host '▶  构建 Android APK (release, split-per-abi)…' -ForegroundColor Cyan
         flutter build apk --release --split-per-abi
-        $apkDir = Join-Path $appDir 'build\app\outputs\flutter-apk'
+        $apkDir = Join-Path $appDir 'android\app\build\outputs\flutter-apk'
         Write-Host "✓  APK 位置：$apkDir" -ForegroundColor Green
         Get-ChildItem $apkDir -Filter '*.apk' | ForEach-Object {
             $size = [math]::Round($_.Length / 1MB, 1)

@@ -42,7 +42,7 @@ Finny/
 .\build.ps1
 ```
 
-产物在 `app\build\app\outputs\flutter-apk\`，按手机 CPU 架构分了三个包：
+产物在 `app\android\app\build\outputs\flutter-apk\`，按手机 CPU 架构分了三个包：
 
 | 文件 | 适用设备 |
 |------|----------|
