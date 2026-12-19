@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finny 原型 v0.3</title>
+<style>
+  :root {
+    --bg: #f3f4f1;
+    --card: #ffffff;
+    --ink: #1d2320;
+    --ink2: #5f6863;
+    --ink3: #9aa39e;
+    --line: #e7eae6;
+    --green: #2f7d5b;
+    --green-soft: #e6f2ec;
+    --orange: #e0813a;
+    --orange-soft: #fcefe3;
+    --red: #d2503f;
+    --violet: #6a5acd;
+    --violet-soft: #efedfb;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: #dfe3de;
+    color: var(--ink);
+    padding: 32px 24px 48px;
+  }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .lead { color: var(--ink2); font-size: 14px; margin-bottom: 28px; }
+  .board { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; }
+  .col { width: 390px; }
+  .col-title { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+  .col-title span { color: var(--ink3); font-weight: 400; margin-left: 6px; }
+  .phone {
+    width: 390px; height: 820px; background: var(--bg);
+    border-radius: 36px; border: 8px solid #1d2320;
+    overflow: hidden; position: relative; display: flex; flex-direction: column;
+  }
+  .notes { margin-top: 12px; font-size: 13px; color: var(--ink2); line-height: 1.7; padding-left: 18px; }
+  .scroll { flex: 1; overflow: hidden; padding: 0 16px; }
+
+  /* 通用 */
+  .topbar { display: flex; align-items: center; justify-content: space-between; padding: 22px 20px 12px; }
+  .brand { font-size: 24px; font-weight: 700; letter-spacing: .5px; }
+  .brand i { color: var(--green); font-style: normal; }
+  .pill { background: var(--card); border-radius: 999px; padding: 7px 14px; font-size: 14px; color: var(--ink2); }
+  .iconbtn { width: 36px; height: 36px; border-radius: 12px; background: var(--card); display: grid; place-items: center; }
+  .card { background: var(--card); border-radius: 20px; padding: 18px; margin-bottom: 12px; }
+  .muted { color: var(--ink2); }
+  .tiny { font-size: 12px; color: var(--ink3); }
+  .num { font-family: "DIN Alternate", "Bahnschrift", "Segoe UI", sans-serif; }
+  .back { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 600; padding: 22px 20px 14px; }
+
+  /* 预算卡 */
+  .budget-head { display: flex; justify-content: space-between; }
+  .label-bar { font-size: 13px; color: var(--ink2); border-left: 3px solid var(--green); padding-left: 7px; }
+  .big { font-size: 36px; font-weight: 700; margin: 6px 0 14px; }
+  .big small { font-size: 22px; margin-right: 2px; }
+  .ring { position: relative; width: 92px; height: 92px; }
+  .ring .txt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .ring .txt b { font-size: 17px; }
+  .bar { position: relative; height: 8px; background: #edf0ec; border-radius: 99px; margin: 22px 0 8px; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, var(--green), #e0a23a); }
+  .bar .mark { position: absolute; top: -5px; width: 2px; height: 18px; background: var(--ink); border-radius: 2px; }
+  .bar .mark span { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 11px; color: var(--ink2); }
+  .bar .pct { position: absolute; top: -26px; font-size: 11px; background: var(--orange-soft); color: var(--orange); padding: 1px 6px; border-radius: 6px; transform: translateX(-50%); }
+  .bar-legend { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink2); }
+  .hint { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: var(--orange-soft); color: #9a5420; font-size: 13px; line-height: 1.5; }
+
+  /* 明细 */
+  .sec { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 4px 10px; }
+  .sec b { font-size: 17px; }
+  .day { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink2); padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 9px 0; }
+  .cat-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none; }
+  .row .mid { flex: 1; min-width: 0; }
+  .row .mid .t { font-size: 15px; }
+  .row .mid .s { font-size: 12px; color: var(--ink3); margin-top: 2px; }
+  .row .amt { font-size: 16px; font-weight: 600; }
+  .tag { display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 5px; margin-left: 4px; vertical-align: 1px; }
+  .tag.ai { background: var(--violet-soft); color: var(--violet); }
+  .tag.his { background: var(--green-soft); color: var(--green); }
+  .tag.kw { background: #eef1f5; color: #5b6b80; }
+
+  /* 底部输入 */
+  .composer { position: absolute; left: 12px; right: 12px; bottom: 16px; background: var(--card); border-radius: 22px; padding: 8px 8px 8px 18px; display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.10); }
+  .composer .ph { flex: 1; color: var(--ink3); font-size: 15px; }
+  .composer .ph.typed { color: var(--ink); }
+  .go { width: 42px; height: 42px; border-radius: 15px; background: var(--green); color: #fff; display: grid; place-items: center; font-size: 24px; }
+  .fade { position: absolute; left: 0; right: 0; bottom: 0; height: 110px; background: linear-gradient(transparent, var(--bg) 55%); }
+
+  /* 记一笔 sheet */
+  .dim { position: absolute; inset: 0; background: rgba(20,25,22,.38); }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--card); border-radius: 26px 26px 0 0; padding: 12px 20px 20px; }
+  .grip { width: 40px; height: 5px; border-radius: 9px; background: var(--line); margin: 0 auto 14px; }
+  .input-echo { background: var(--bg); border-radius: 14px; padding: 12px 14px; font-size: 16px; display: flex; justify-content: space-between; align-items: center; }
+  .caret { display: inline-block; width: 2px; height: 18px; background: var(--green); vertical-align: -3px; margin-left: 1px; }
+  .field { display: flex; justify-content: space-between; align-items: center; padding: 13px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .field .k { color: var(--ink2); }
+  .field .v { font-weight: 500; }
+  .amt-big { font-size: 30px; font-weight: 700; margin: 16px 2px 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+  .chip { border: 1px solid var(--line); border-radius: 99px; padding: 6px 12px; font-size: 13px; color: var(--ink2); }
+  .chip.on { border-color: var(--green); background: var(--green-soft); color: var(--green); font-weight: 600; }
+  .why { margin-top: 12px; border-radius: 14px; background: var(--violet-soft); padding: 12px; font-size: 12.5px; color: #4b3fa6; line-height: 1.6; }
+  .chain { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; flex-wrap: wrap; }
+  .chain span { padding: 2px 8px; border-radius: 6px; background: #fff; font-size: 12px; }
+  .chain .x { color: var(--ink3); text-decoration: line-through; }
+  .impact { margin-top: 12px; display: flex; gap: 10px; }
+  .impact div { flex: 1; background: var(--bg); border-radius: 12px; padding: 10px 12px; font-size: 12px; color: var(--ink2); }
+  .impact b { display: block; font-size: 16px; color: var(--ink); margin-top: 2px; }
+  .impact .warn b { color: var(--red); }
+  .save { margin-top: 16px; background: var(--green); color: #fff; text-align: center; border-radius: 16px; padding: 14px; font-size: 16px; font-weight: 600; }
+  .save small { opacity: .75; font-weight: 400; margin-left: 6px; }
+
+  /* 设置类 */
+  .group-t { font-size: 13px; color: var(--ink3); margin: 14px 6px 8px; }
+  .set { display: flex; justify-content: space-between; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .set:last-child { border-bottom: 0; }
+  .set .v { color: var(--ink2); }
+  .card.list { padding: 4px 18px; }
+  .switch { width: 44px; height: 26px; border-radius: 99px; background: var(--green); position: relative; }
+  .switch::after { content: ""; position: absolute; right: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; }
+  .switch.off { background: #d6dbd7; }
+  .switch.off::after { right: auto; left: 3px; }
+  .budget-input { font-size: 34px; font-weight: 700; padding: 6px 0 2px; }
+  .budget-input small { font-size: 20px; }
+  .hist { display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .hist:last-child { border-bottom: 0; }
+  .ok { color: var(--green); }
+  .bad { color: var(--red); }
+  .inputbox { background: var(--bg); border-radius: 12px; padding: 11px 12px; font-size: 14px; margin: 6px 0 12px; color: var(--ink); }
+  .lbl { font-size: 13px; color: var(--ink2); }
+  .btn-ghost { border: 1px solid var(--green); color: var(--green); border-radius: 12px; text-align: center; padding: 10px; font-size: 14px; font-weight: 600; }
+  .ok-line { font-size: 12px; color: var(--green); margin-top: 8px; text-align: center; }
+  .cats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .cats div { text-align: center; font-size: 12px; color: var(--ink2); }
+  .cats .cat-ic { margin: 0 auto 5px; }
+
+  /* 趋势 */
+  .seg { display: flex; background: #e6e9e5; border-radius: 12px; padding: 3px; margin-bottom: 12px; }
+  .seg span { flex: 1; text-align: center; padding: 7px 0; font-size: 14px; border-radius: 10px; color: var(--ink2); }
+  .seg span.on { background: var(--card); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .chart-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+  .chart-h b { font-size: 15px; }
+  .legend { display: flex; gap: 12px; font-size: 11px; color: var(--ink2); margin: 6px 0 2px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 14px; height: 0; border-top: 2.5px solid; vertical-align: 3px; margin-right: 4px; }
+  .legend i.dash { border-top-style: dashed; }
+  .chart svg { display: block; width: 100%; }
+  .kpis { display: flex; gap: 8px; margin-top: 10px; }
+  .kpis div { flex: 1; background: var(--bg); border-radius: 12px; padding: 8px 10px; font-size: 11px; color: var(--ink2); }
+  .kpis b { display: block; font-size: 15px; color: var(--ink); margin-top: 1px; }
+  .up { color: var(--red) !important; }
+  .down { color: var(--green) !important; }
+  .catchg { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13px; }
+  .catchg .cat-ic { width: 28px; height: 28px; border-radius: 9px; font-size: 11px; }
+  .catchg .nm { width: 36px; }
+  .catchg .track { flex: 1; height: 6px; background: #edf0ec; border-radius: 99px; overflow: hidden; }
+  .catchg .track div { height: 100%; border-radius: 99px; }
+  .catchg .v { width: 64px; text-align: right; }
+  .catchg .d { width: 44px; text-align: right; font-size: 12px; }
+
+  /* 自动读取 */
+  .badge-android { display: inline-block; font-size: 11px; background: #e3f1e6; color: #2b7a3d; border-radius: 6px; padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
+  .mode { border: 1.5px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 8px; font-size: 14px; }
+  .mode.on { border-color: var(--green); background: var(--green-soft); }
+  .mode .d { font-size: 12px; color: var(--ink2); margin-top: 3px; line-height: 1.5; }
+  .src { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .src:last-child { border-bottom: 0; }
+  .src .logo { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; }
+  .src .nm { flex: 1; }
+  .pend { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .pend:last-child { border-bottom: 0; }
+  .pend .mid { flex: 1; }
+  .pend .t { font-size: 14px; }
+  .pend .s { font-size: 11.5px; color: var(--ink3); margin-top: 2px; }
+  .pend .acts { display: flex; gap: 6px; }
+  .pend .acts span { font-size: 12px; padding: 5px 9px; border-radius: 9px; }
+  .pend .yes { background: var(--green); color: #fff; }
+  .pend .no { background: var(--bg); color: var(--ink2); }
+  .toast { position: absolute; left: 12px; right: 12px; top: 10px; background: #1d2320; color: #fff; border-radius: 16px; padding: 11px 14px; font-size: 13px; display: flex; gap: 10px; align-items: center; box-shadow: 0 8px 24px rgba(0,0,0,.25); z-index: 3; }
+  .toast .ic { width: 30px; height: 30px; border-radius: 9px; background: var(--green); display: grid; place-items: center; font-weight: 700; flex: none; }
+  .toast .s { color: #b9c2bd; font-size: 11.5px; margin-top: 1px; }
+  .toast .undo { color: #8fd3b0; font-weight: 600; margin-left: auto; }
+
+  /* 识别规则 / 通知规则 */
+  .perm { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; padding: 6px 0; }
+  .perm .go-set { font-size: 12px; color: var(--green); font-weight: 600; }
+  .ver { font-size: 20px; font-weight: 700; margin: 2px 0 4px; }
+  .ver small { font-size: 12px; font-weight: 400; color: var(--ink3); margin-left: 6px; }
+  .chg { font-size: 13px; line-height: 1.55; background: var(--bg); border-radius: 10px; padding: 8px 10px; margin-top: 8px; }
+  .link { color: var(--green); font-size: 13px; font-weight: 600; }
+  .kv { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--ink2); padding: 2px 0; }
+  .warnbar { background: var(--orange-soft); color: #9a5420; border-radius: 12px; padding: 10px 12px; font-size: 13px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .warnbar b { color: var(--orange); font-size: 12.5px; }
+  .btn2 { display: flex; gap: 8px; margin-bottom: 12px; }
+  .btn2 div { flex: 1; text-align: center; border-radius: 12px; padding: 10px 0; font-size: 13.5px; font-weight: 600; }
+  .btn2 .p { background: var(--green); color: #fff; }
+  .btn2 .s { background: var(--card); color: var(--green); border: 1px solid #cfe3d8; }
+  .rule { display: flex; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+  .rule:last-child { border-bottom: 0; }
+  .rule .mid { flex: 1; min-width: 0; }
+  .rule .t { font-size: 14.5px; font-weight: 600; }
+  .rule .pk { font-size: 11px; color: var(--ink3); font-family: Consolas, monospace; margin-top: 1px; }
+  .rule .m { font-size: 12px; color: var(--ink2); margin-top: 3px; }
+  .rule .m .auto { color: var(--green); }
+  .rule .m .ask { color: var(--orange); }
+  .code { background: #1f2622; color: #d6e2db; font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5px; line-height: 1.55; border-radius: 12px; padding: 10px 12px; white-space: pre; overflow: hidden; }
+  .code .k { color: #8fd3b0; }
+  .code .s { color: #f0c38e; }
+  .test { margin-top: 10px; border-radius: 12px; background: var(--green-soft); padding: 10px 12px; font-size: 12.5px; color: #24563f; line-height: 1.6; }
+  .test .src-n { color: var(--ink2); font-size: 11.5px; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 10px 0 2px; }
+  .check i { width: 18px; height: 18px; border-radius: 5px; background: var(--green); color: #fff; font-style: normal; font-size: 12px; display: grid; place-items: center; }
+</style>
+</head>
+<body>
+
+<h1>Finny 原型 v0.3</h1>
+<p class="lead">核心流程：一句话录入，或由无障碍 / 通知规则自动读取 → 自动分类（历史 → 关键词 → AI）→ 确认保存 → 月预算实时更新 → 趋势图看周 / 月变化。界面为原创设计，示例数据为虚构。</p>
+
+<div class="board">
+
+  <!-- ① 首页 -->
+  <div class="col">
+    <div class="col-title">① 首页<span>预算一眼看清 + 明细</span></div>
+    <div class="phone">
+      <div class="topbar">
+        <div class="brand">Finny<i>.</i></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <div class="pill">2026年12月 ▾</div>
+          <div class="iconbtn" title="趋势">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2f7d5b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 7-8"/><path d="M3 21h18"/></svg>
+          </div>
+          <div class="iconbtn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5f6863" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="scroll">
+        <div class="card">
+          <div class="budget-head">
+            <div>
+              <div class="label-bar">本月预算剩余</div>
+              <div class="big num"><small>¥</small>1,073.50</div>
+            </div>
+            <div class="ring">
+              <svg width="92" height="92" viewBox="0 0 92 92">
+                <circle cx="46" cy="46" r="38" fill="none" stroke="#edf0ec" stroke-width="7"/>
+                <circle cx="46" cy="46" r="38" fill="none" stroke="#e0813a" stroke-width="7" stroke-linecap="round"
+                        stroke-dasharray="231.6 238.8" transform="rotate(-90 46 46)"/>
+              </svg>
+              <div class="txt"><span class="tiny">今日还可花</span><b class="num">¥2.73</b></div>
+            </div>
+          </div>
+          <div class="bar">
+            <div class="fill" style="width:64.2%"></div>
+            <div class="pct" style="left:64.2%">已用 64%</div>
+            <div class="mark" style="left:61.3%"><span style="top:22px">今天</span></div>
+          </div>
+          <div class="bar-legend" style="margin-top:20px"><span>已用 ¥1,926.50</span><span>预算 ¥3,000.00</span></div>
+          <div class="hint">花费比时间进度快 3%。剩余 13 天，每天约可花 <b>¥89</b>。</div>
+        </div>
+
+        <div class="sec"><b>记录明细</b><span class="tiny">搜索 ⌕</span></div>
+        <div class="card" style="padding-bottom:8px">
+          <div class="day"><span>今天 12月19日 周六</span><span>支 ¥86.50</span></div>
+          <div class="row">
+            <div class="cat-ic" style="background:#fcefe3;color:#c46a24">餐</div>
+            <div class="mid"><div class="t">午饭<span class="tag his">历史</span></div><div class="s">12:10 · 餐饮</div></div>
+            <div class="amt num">-35.00</div>
+          </div>
+          <div class="row">
+            <div class="cat-ic" style="background:#e6eef8;color:#3b6aa8">交</div>
+            <div class="mid"><div class="t">地铁<span class="tag kw">关键词</span></div><div class="s">08:40 · 交通</div></div>
+            <div class="amt num">-4.00</div>
+          </div>
+          <div class="row">
+            <div class="cat-ic" style="background:#e6f2ec;color:#2f7d5b">日</div>
+            <div class="mid"><div class="t">盒马买纸巾洗衣液<span class="tag ai">AI</span></div><div class="s">19:02 · 日用</div></div>
+            <div class="amt num">-47.50</div>
+          </div>
+        </div>
+        <div class="card" style="padding-bottom:8px">
+          <div class="day"><span>昨天 12月18日 周五</span><span>支 ¥96.00</span></div>
+          <div class="row">
+            <div class="cat-ic" style="background:#efedfb;color:#6a5acd">娱</div>
+            <div class="mid"><div class="t">电影票</div><div class="s">20:15 · 娱乐</div></div>
+            <div class="amt num">-78.00</div>
+          </div>
+          <div class="row">
+            <div class="cat-ic" style="background:#fcefe3;color:#c46a24">餐</div>
+            <div class="mid"><div class="t">奶茶</div><div class="s">15:30 · 餐饮</div></div>
+            <div class="amt num">-18.00</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="fade"></div>
+      <div class="composer">
+        <div class="ph">记一笔，例如：午饭 35</div>
+        <div class="go">+</div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>「今日还可花」= 今天开始时的剩余预算 ÷ 剩余天数 − 今天已花；超了就显示「今日超支」并变红。</li>
+      <li>进度条上的竖线是时间进度，花钱比时间快会出现橙色提示。</li>
+      <li>每条记录标出分类来源：历史 / 关键词 / AI，点开可改分类。</li>
+    </ul>
+  </div>
+
+  <!-- ② 记一笔 -->
+  <div class="col">
+    <div class="col-title">② 记一笔<span>按 Enter 后弹出确认</span></div>
+    <div class="phone">
+      <div class="topbar" style="opacity:.5">
+        <div class="brand">Finny<i>.</i></div>
+        <div class="pill">2026年12月 ▾</div>
+      </div>
+      <div class="dim"></div>
+      <div class="sheet">
+        <div class="grip"></div>
+        <div class="input-echo"><span>给猫买驱虫药 89<span class="caret"></span></span><span class="tiny">Enter 保存</span></div>
+
+        <div class="amt-big num">−¥89.00</div>
+        <div class="tiny" style="margin-left:2px">金额从文字里本地识别，不需要联网</div>
+
+        <div class="field" style="margin-top:8px"><span class="k">分类</span><span class="v">🐾 宠物 <span class="tag ai">AI</span></span></div>
+        <div class="chips">
+          <span class="chip on">宠物</span><span class="chip">医疗</span><span class="chip">日用</span><span class="chip">更多…</span>
+        </div>
+        <div class="field"><span class="k">备注</span><span class="v">给猫买驱虫药</span></div>
+        <div class="field"><span class="k">时间</span><span class="v">今天 19:40</span></div>
+
+        <div class="why">
+          <div class="chain"><span class="x">历史记录</span>→<span class="x">关键词</span>→<span><b>AI</b> 判断为「宠物」</span></div>
+          第一次出现这类描述，所以调用了 AI。你确认后，下次出现「驱虫药」会直接按历史记录分类，不再调用 AI。
+        </div>
+
+        <div class="impact">
+          <div>保存后本月剩余<b class="num">¥984.50</b></div>
+          <div class="warn">今日<b class="num">超支 ¥86.27</b></div>
+        </div>
+
+        <div class="save">保存<small>Enter</small></div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>只填一句话：金额 + 描述。「昨天」「早上」等时间词也能识别。</li>
+      <li>分类给出首选和 2–3 个备选，点一下就能改。改过的分类会被记住。</li>
+      <li>没配置 AI 或断网时只用历史和关键词，匹配不上就归到「其他」，保存不受影响。</li>
+    </ul>
+  </div>
+
+  <!-- ③ 预算 -->
+  <div class="col">
+    <div class="col-title">③ 月预算<span>设置 + 往月对比</span></div>
+    <div class="phone">
+      <div class="back">‹ 月预算</div>
+      <div class="scroll">
+        <div class="card">
+          <div class="lbl">每月预算</div>
+          <div class="budget-input num"><small>¥</small>3,000.00</div>
+          <div class="tiny">修改后从本月开始生效，以前的月份保持原预算</div>
+        </div>
+
+        <div class="group-t">规则</div>
+        <div class="card list">
+          <div class="set"><span>每月起始日</span><span class="v">1 号 ›</span></div>
+          <div class="set"><span>用到 80% 时提醒</span><div class="switch"></div></div>
+          <div class="set"><span>每日超支提醒</span><div class="switch"></div></div>
+          <div class="set"><span>结余顺延到下月</span><div class="switch off"></div></div>
+        </div>
+
+        <div class="group-t">往月</div>
+        <div class="card list">
+          <div class="hist"><span>2026年11月</span><span class="muted num">¥2,846.20 / 3,000</span><span class="ok">结余 153.80</span></div>
+          <div class="hist"><span>2026年10月</span><span class="muted num">¥3,212.40 / 3,000</span><span class="bad">超支 212.40</span></div>
+          <div class="hist"><span>2026年9月</span><span class="muted num">¥2,690.00 / 3,000</span><span class="ok">结余 310.00</span></div>
+        </div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>第一版只做月度总预算，不做分类预算，保持简单。</li>
+      <li>起始日可设成发工资那天，比如 10 号到下月 9 号算一个月。</li>
+      <li>「结余顺延」默认关，打开后上月结余会加到本月预算。</li>
+    </ul>
+  </div>
+
+  <!-- ④ AI 与分类 -->
+  <div class="col">
+    <div class="col-title">④ AI 与分类设置<span>任意兼容 OpenAI 的接口</span></div>
+    <div class="phone">
+      <div class="back">‹ 设置</div>
+      <div class="scroll">
+        <div class="group-t" style="margin-top:0">AI 接口</div>
+        <div class="card">
+          <div class="lbl">接口地址（Base URL）</div>
+          <div class="inputbox">https://api.deepseek.com/v1</div>
+          <div class="lbl">API Key</div>
+          <div class="inputbox">sk-••••••••••••••••3f9a</div>
+          <div class="lbl">模型名</div>
+          <div class="inputbox">deepseek-chat</div>
+          <div class="btn-ghost">测试连接</div>
+          <div class="ok-line">✓ 连接正常，「奶茶 18」→ 餐饮（0.8 秒）</div>
+        </div>
+
+        <div class="card list">
+          <div class="set"><span>只在本地匹配不上时调用 AI</span><div class="switch"></div></div>
+        </div>
+
+        <div class="group-t">分类 <span style="float:right;color:var(--green)">管理 ›</span></div>
+        <div class="card">
+          <div class="cats">
+            <div><div class="cat-ic" style="background:#fcefe3;color:#c46a24">餐</div>餐饮</div>
+            <div><div class="cat-ic" style="background:#e6eef8;color:#3b6aa8">交</div>交通</div>
+            <div><div class="cat-ic" style="background:#fbe9ec;color:#b8455c">购</div>购物</div>
+            <div><div class="cat-ic" style="background:#e6f2ec;color:#2f7d5b">日</div>日用</div>
+            <div><div class="cat-ic" style="background:#efedfb;color:#6a5acd">娱</div>娱乐</div>
+            <div><div class="cat-ic" style="background:#f1ece4;color:#8a6a3c">住</div>居住</div>
+            <div><div class="cat-ic" style="background:#e4f3f4;color:#2d8790">医</div>医疗</div>
+            <div><div class="cat-ic" style="background:#fdf3dc;color:#b07d12">宠</div>宠物</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>Key 只存在本机。每次只把这一句描述和分类名单发给 AI，不发其他账本数据。</li>
+      <li>每个分类可以编辑关键词；AI 和历史学到的对应关系也能在这里查看、删除。</li>
+    </ul>
+  </div>
+
+  <!-- ⑤ 趋势 -->
+  <div class="col">
+    <div class="col-title">⑤ 趋势<span>首页右上角 ↗ 进入</span></div>
+    <div class="phone">
+      <div class="back">‹ 趋势</div>
+      <div class="scroll">
+        <div class="seg"><span>周</span><span class="on">月</span></div>
+
+        <div class="card" style="padding:14px 14px 12px">
+          <div class="chart-h"><b>本月累计支出</b><span class="tiny">12月1日 – 19日</span></div>
+          <div class="legend">
+            <span><i style="border-color:#2f7d5b"></i>本月</span>
+            <span><i style="border-color:#b9c0bb"></i>上月</span>
+            <span><i class="dash" style="border-color:#e0813a"></i>预算节奏</span>
+            <span><i class="dash" style="border-color:#2f7d5b;opacity:.6"></i>按当前速度</span>
+          </div>
+          <div class="chart">
+            <svg viewBox="0 0 330 168">
+              <g stroke="#edf0ec" stroke-width="1">
+                <line x1="30" y1="150" x2="322" y2="150"/><line x1="30" y1="106.7" x2="322" y2="106.7"/>
+                <line x1="30" y1="63.3" x2="322" y2="63.3"/><line x1="30" y1="20" x2="322" y2="20"/>
+              </g>
+              <g font-size="9" fill="#9aa39e" text-anchor="end">
+                <text x="24" y="153">0</text><text x="24" y="110">1k</text><text x="24" y="66">2k</text><text x="24" y="23">3k</text>
+              </g>
+              <g font-size="9" fill="#9aa39e" text-anchor="middle">
+                <text x="30" y="164">1日</text><text x="117" y="164">10日</text><text x="213.7" y="164">20日</text><text x="320" y="164">31日</text>
+              </g>
+              <line x1="30" y1="145.8" x2="320" y2="20" stroke="#e0813a" stroke-width="1.6" stroke-dasharray="5 4"/>
+              <polyline fill="none" stroke="#b9c0bb" stroke-width="2" stroke-linejoin="round"
+                points="30,147 68.7,131.8 117,107.5 165.3,88.5 204,71.8 262,48.2 310.3,26.7"/>
+              <polyline fill="none" stroke="#2f7d5b" stroke-width="2.6" stroke-linejoin="round"
+                points="30,147.7 39.7,141.8 49.3,139 59,129.9 68.7,127.9 78.3,122.7 88,118.5 97.7,116.9 107.3,113.7 117,96 126.7,93.4 136.3,89.9 146,83.6 155.7,80.7 165.3,79 175,75.9 184.7,74.4 194.3,70.3 204,66.5"/>
+              <line x1="204" y1="66.5" x2="320" y2="13.8" stroke="#2f7d5b" stroke-width="2" stroke-dasharray="3 4" opacity=".6"/>
+              <circle cx="204" cy="66.5" r="4" fill="#2f7d5b" stroke="#fff" stroke-width="2"/>
+              <circle cx="320" cy="13.8" r="3" fill="#fff" stroke="#2f7d5b" stroke-width="1.6" opacity=".8"/>
+              <text x="316" y="10" font-size="9" fill="#d2503f" text-anchor="end">≈3,143</text>
+            </svg>
+          </div>
+          <div class="kpis">
+            <div>已花<b class="num">¥1,926.50</b></div>
+            <div>比上月同期<b class="num up">↑ 6.8%</b></div>
+            <div>月底预计<b class="num up">¥3,143</b></div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:14px 14px 10px">
+          <div class="chart-h"><b>近 6 个月</b><span class="tiny">虚线为每月预算 ¥3,000</span></div>
+          <div class="chart">
+            <svg viewBox="0 0 330 128">
+              <line x1="20" y1="28.6" x2="326" y2="28.6" stroke="#e0813a" stroke-width="1.4" stroke-dasharray="5 4"/>
+              <polyline fill="none" stroke="#2f7d5b" stroke-width="2.4" stroke-linejoin="round"
+                points="30,41.1 88,29.1 146,37 204,22.8 262,32.7"/>
+              <line x1="262" y1="32.7" x2="320" y2="57.7" stroke="#2f7d5b" stroke-width="2" stroke-dasharray="3 4" opacity=".6"/>
+              <g fill="#2f7d5b" stroke="#fff" stroke-width="2">
+                <circle cx="30" cy="41.1" r="3.6"/><circle cx="88" cy="29.1" r="3.6"/><circle cx="146" cy="37" r="3.6"/>
+                <circle cx="204" cy="22.8" r="4" fill="#d2503f"/><circle cx="262" cy="32.7" r="3.6"/>
+              </g>
+              <circle cx="320" cy="57.7" r="3.6" fill="#fff" stroke="#2f7d5b" stroke-width="1.8"/>
+              <g font-size="9" fill="#5f6863" text-anchor="middle">
+                <text x="30" y="55">2,540</text><text x="88" y="45">2,980</text><text x="146" y="51">2,690</text>
+                <text x="204" y="14" fill="#d2503f">3,212</text><text x="262" y="47">2,846</text><text x="320" y="73">1,927 至今</text>
+              </g>
+              <g font-size="10" fill="#9aa39e" text-anchor="middle">
+                <text x="30" y="122">7月</text><text x="88" y="122">8月</text><text x="146" y="122">9月</text>
+                <text x="204" y="122">10月</text><text x="262" y="122">11月</text><text x="320" y="122">12月</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+
+        <div class="card" style="padding:12px 16px 8px">
+          <div class="chart-h" style="margin-bottom:4px"><b>分类变化</b><span class="tiny">对比上月同期</span></div>
+          <div class="catchg"><div class="cat-ic" style="background:#fcefe3;color:#c46a24">餐</div><span class="nm">餐饮</span><div class="track"><div style="width:100%;background:#e0a066"></div></div><span class="v num">¥742.00</span><span class="d up">↑12%</span></div>
+          <div class="catchg"><div class="cat-ic" style="background:#fbe9ec;color:#b8455c">购</div><span class="nm">购物</span><div class="track"><div style="width:69%;background:#d98a9a"></div></div><span class="v num">¥512.00</span><span class="d up">↑28%</span></div>
+          <div class="catchg"><div class="cat-ic" style="background:#e6f2ec;color:#2f7d5b">日</div><span class="nm">日用</span><div class="track"><div style="width:29%;background:#7fb89c"></div></div><span class="v num">¥214.50</span><span class="d down">↓9%</span></div>
+        </div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>「月」：本月累计曲线对比上月和预算节奏线，虚线延长是按当前速度推算的月底支出；下面是近 6 个月总额。</li>
+      <li>「周」：本周每天的累计曲线对比上周，下面换成近 8 周总额。</li>
+      <li>点曲线上的点显示当天金额，点分类进入该分类的明细。</li>
+    </ul>
+  </div>
+
+  <!-- ⑥ 自动记账 · 识别规则 -->
+  <div class="col">
+    <div class="col-title">⑥ 自动记账 · 识别规则<span>Android 无障碍</span></div>
+    <div class="phone">
+      <div class="toast">
+        <div class="ic">F</div>
+        <div><div>已记 瑞幸咖啡 −¥15.90 · 餐饮</div><div class="s">微信支付 · 规则 wx.pay.success · 分类：历史</div></div>
+        <span class="undo">撤销</span>
+      </div>
+      <div class="back" style="padding-top:78px">‹ 自动记账<span class="badge-android">Android</span></div>
+      <div class="scroll">
+        <div class="card" style="padding:10px 16px">
+          <div class="perm"><span>无障碍服务</span><span class="ok">已开启</span></div>
+          <div class="perm"><span>通知使用权</span><span class="go-set">去开启 ›</span></div>
+          <div class="perm"><span>电池优化</span><span class="ok">已忽略</span></div>
+        </div>
+
+        <div class="card" style="padding:14px 16px">
+          <div class="tiny">识别规则 · 当前版本</div>
+          <div class="ver num">2026.12.16.2<small>规则格式 v1</small></div>
+          <div class="chg">支付宝「退款成功」页面按「退款」冲减对应分类的支出</div>
+          <div style="margin-top:8px"><span class="link">更新记录 ›</span></div>
+        </div>
+
+        <div class="card list">
+          <div class="set"><span>微信支付 <span class="tiny">12 条</span></span><div class="switch"></div></div>
+          <div class="set"><span>支付宝 <span class="tiny">4 条</span></span><div class="switch"></div></div>
+          <div class="set"><span>云闪付 <span class="tiny">3 条</span></span><div class="switch off"></div></div>
+        </div>
+
+        <div class="card" style="padding:12px 16px">
+          <div class="set" style="padding:2px 0 8px;border:0"><span>规则自动同步</span><div class="switch"></div></div>
+          <div class="tiny" style="line-height:1.6">约每 6 小时检查一次，只下载规则，不上传任何账单。</div>
+          <div class="kv" style="margin-top:6px"><span>上次检查</span><span class="num">12-19 08:29 · 已是最新</span></div>
+          <div style="margin-top:6px"><span class="link">立即同步</span></div>
+        </div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>无障碍只在勾选的 App 出现「支付成功 / 退款成功」页面时读金额和商户，其他界面不读。</li>
+      <li>规则和 App 分开更新：微信、支付宝改版后，只要更新规则文件，不用重装 App。规则格式升级时，旧版 App 会跳过看不懂的新规则。</li>
+      <li>读到的内容只在手机本地解析，需要 AI 分类时只发商户名。同一笔付款在支付页和通知里都可能出现，按金额 + 时间去重。</li>
+    </ul>
+  </div>
+
+  <!-- ⑦ 通知规则 -->
+  <div class="col">
+    <div class="col-title">⑦ 通知规则<span>按应用监听通知</span></div>
+    <div class="phone">
+      <div class="back">‹ 通知规则</div>
+      <div class="scroll">
+        <div class="tiny" style="line-height:1.6;margin:0 4px 10px">通知命中关键词后，按通知里的金额记账。规则没勾「自动入账」时先进待确认。</div>
+        <div class="warnbar"><span>通知使用权未开启，规则暂不生效</span><b>去开启 ›</b></div>
+        <div class="btn2"><div class="s">从已安装应用选</div><div class="p">粘贴 JSON 新建</div></div>
+
+        <div class="card list">
+          <div class="rule"><div class="mid"><div class="t">滴滴出行</div><div class="pk">com.sdu.didi.psnger</div><div class="m">交通 · <span class="auto">自动入账</span></div></div><div class="switch"></div></div>
+          <div class="rule"><div class="mid"><div class="t">美团</div><div class="pk">com.sankuai.meituan</div><div class="m">按商户分类 · <span class="ask">待确认</span></div></div><div class="switch"></div></div>
+          <div class="rule"><div class="mid"><div class="t">招商银行</div><div class="pk">cmb.pb</div><div class="m">按商户分类 · <span class="ask">待确认</span></div></div><div class="switch off"></div></div>
+        </div>
+
+        <div class="group-t">待确认（2）</div>
+        <div class="card list">
+          <div class="pend"><div class="mid"><div class="t">−¥32.00 · 美团外卖</div><div class="s">美团 18:21 · 分类：餐饮（关键词）</div></div><div class="acts"><span class="no">忽略</span><span class="yes">记</span></div></div>
+          <div class="pend"><div class="mid"><div class="t">−¥15.90 · 瑞幸咖啡</div><div class="s">招商银行 08:52 · 疑似与微信重复</div></div><div class="acts"><span class="no">忽略</span><span class="yes">记</span></div></div>
+        </div>
+        <div class="check"><i>✓</i>确认时记住：美团的通知以后直接入账</div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>一个 App 一条规则；「从已安装应用选」自动带出包名，再填关键词和金额格式。</li>
+      <li>确认待记账单时勾「记住」，这条规则就切成自动入账，不用回来改规则。</li>
+      <li>和无障碍是两条独立通道，可以只开一个。通知通道不需要无障碍权限，耗电更少。</li>
+    </ul>
+  </div>
+
+  <!-- ⑧ 新建规则 -->
+  <div class="col">
+    <div class="col-title">⑧ 新建通知规则<span>粘贴 JSON + 立即测试</span></div>
+    <div class="phone">
+      <div class="topbar" style="opacity:.5"><div class="brand">‹ 通知规则</div></div>
+      <div class="dim"></div>
+      <div class="sheet" style="top:90px">
+        <div class="grip"></div>
+        <div style="font-size:17px;font-weight:700;margin-bottom:10px">新建规则 · 滴滴出行</div>
+        <div class="code"><span class="k">{</span>
+  <span class="k">"name"</span>: <span class="s">"滴滴出行"</span>,
+  <span class="k">"package"</span>: <span class="s">"com.sdu.didi.psnger"</span>,
+  <span class="k">"keywords"</span>: [<span class="s">"支付成功"</span>, <span class="s">"已扣款"</span>],
+  <span class="k">"amount"</span>: <span class="s">"(\\d+(?:\\.\\d{1,2})?)\\s*元"</span>,
+  <span class="k">"merchant"</span>: <span class="s">"滴滴出行"</span>,
+  <span class="k">"category"</span>: <span class="s">"交通"</span>,
+  <span class="k">"direction"</span>: <span class="s">"expense"</span>,
+  <span class="k">"autoSave"</span>: <span class="k">true</span>
+<span class="k">}</span></div>
+
+        <div class="test">
+          <div class="src-n">用最近一条滴滴通知测试：「行程已结束，已扣款 23.50 元」</div>
+          ✓ 命中关键词「已扣款」 → <b>−¥23.50 · 滴滴出行 · 交通</b>
+        </div>
+
+        <div class="field" style="margin-top:6px"><span class="k">分类</span><span class="v">交通 ›</span></div>
+        <div class="field"><span class="k">命中后</span><span class="v">自动入账 ›</span></div>
+        <div class="save">保存规则</div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li>JSON 和表单是同一份规则的两种编辑方式，改一边另一边同步。</li>
+      <li>不填 <code>category</code> 就按商户名走「历史 → 关键词 → AI」分类。</li>
+      <li>测试只在本地用最近收到的通知跑一遍，不会真的记账。</li>
+    </ul>
+  </div>
+
+</div>
+</body>
+</html>

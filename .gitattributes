@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+# 规则文件按 UTF-8 原始字节签名，任何换行转换都会让签名失效
+/rules/rules.json -text
+/rules/rules.sig -text
+
+*.png binary
+*.jpg binary
+*.ico binary
