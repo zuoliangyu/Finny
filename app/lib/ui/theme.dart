@@ -1,4 +1,9 @@
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
+
+bool isWideWindows(BuildContext context) =>
+    Platform.isWindows && MediaQuery.sizeOf(context).width >= 900;
 
 /// 与原型一致的配色。
 class FinnyColors {
@@ -81,14 +86,14 @@ class FCard extends StatelessWidget {
   final EdgeInsetsGeometry padding;
 
   @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: padding,
-        decoration: BoxDecoration(
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Material(
           color: FinnyColors.card,
           borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(padding: padding, child: child),
         ),
-        child: child,
       );
 }
 

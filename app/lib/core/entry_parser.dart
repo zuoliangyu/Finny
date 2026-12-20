@@ -176,14 +176,13 @@ class EntryParser {
     }
     if (chosen == null) {
       for (final m in candidates.reversed) {
-        final next = m.end < text.length ? text[m.end] : '';
-        if (next.isEmpty || !_unitChars.contains(next)) {
+        final rest = text.substring(m.end).trimLeft();
+        if (rest.isEmpty || !_unitChars.contains(rest[0])) {
           chosen = m;
           break;
         }
       }
     }
-    chosen ??= candidates.isNotEmpty ? candidates.last : null;
     if (chosen != null) {
       final cents = yuanTextToCents(chosen[2]!);
       if (cents > 0) {

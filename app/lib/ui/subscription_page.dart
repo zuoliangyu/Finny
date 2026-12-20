@@ -2,11 +2,15 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/money.dart';
-import '../data/subscription_model.dart' show CycleUnit, SubStatus, Subscription, nextDueAfter;
+import '../core/period.dart';
+import '../data/models.dart';
 import '../data/subscription_model.dart';
 import '../data/subscription_repository.dart';
 import '../state/app_state.dart';
+import 'subscription_deck.dart';
 import 'theme.dart';
+
+part 'subscription_desktop.dart';
 
 class SubscriptionListPage extends StatelessWidget {
   const SubscriptionListPage({super.key, required this.state});
@@ -19,6 +23,7 @@ class SubscriptionListPage extends StatelessWidget {
       builder: (context, _) {
         final subs = state.subscriptions;
         final today = state.clock();
+        if (isWideWindows(context)) return _DesktopSubscriptions(page: this);
         return Scaffold(
           appBar: AppBar(title: const Text('订阅管理')),
           floatingActionButton: FloatingActionButton.extended(
@@ -40,70 +45,113 @@ class SubscriptionListPage extends StatelessWidget {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
                     children: [
-                      for (final s in subs)
-                        FCard(
-                          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(16),
-                            onTap: () => _edit(context, s),
-                            child: Row(children: [
-                              _SubIcon(sub: s, size: 42),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(children: [
-                                      Expanded(
-                                        child: Text(s.name,
-                                            style: const TextStyle(
-                                                fontSize: 16, fontWeight: FontWeight.w600),
-                                            overflow: TextOverflow.ellipsis),
-                                      ),
-                                      if (s.status == SubStatus.paused)
-                                        Container(
-                                          margin: const EdgeInsets.only(left: 6),
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 6, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: FinnyColors.track,
-                                            borderRadius: BorderRadius.circular(6),
-                                          ),
-                                          child: const Text('暂停',
-                                              style: TextStyle(
-                                                  fontSize: 11, color: FinnyColors.ink3)),
-                                        ),
-                                    ]),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      '${s.cycleLabel} · ${_dueLabel(s, today)}',
-                                      style: const TextStyle(
-                                          fontSize: 13, color: FinnyColors.ink2),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text(
-                                    '${s.currency == 'CNY' ? '¥' : s.currency}${formatYuan(s.amountCents)}',
-                                    style: const TextStyle(
-                                            fontSize: 16, fontWeight: FontWeight.w700)
-                                        .merge(numStyle),
-                                  ),
-                                ],
-                              ),
-                            ]),
-                          ),
-                        ),
+                      SubscriptionDeck(state: state),
+                      if (state.viewingCurrent) _schedule(),
+                      for (final s in subs) _row(context, s, today),
                     ],
                   ),
           ),
         );
       },
     );
+  }
+
+  Widget _schedule() {
+    final charges = state.pendingCharges;
+    if (charges.isEmpty) return const SizedBox.shrink();
+    return FCard(
+      padding: EdgeInsets.zero,
+      child: ExpansionTile(
+        title: Text('本期待扣 · ${charges.length} 笔',
+            style: const TextStyle(fontSize: 14)),
+        children: [
+          for (final charge in charges)
+            ListTile(
+              dense: true,
+              leading: Text('${charge.due.month}/${charge.due.day}'),
+              title: Text(charge.subscription.name),
+              trailing: Text(_price(charge.subscription)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _price(Subscription s) =>
+      '${s.currency == 'CNY' ? '¥' : '${s.currency} '}${formatYuan(s.amountCents)}';
+
+  Widget _row(BuildContext context, Subscription s, DateTime today) {
+    final due = s.isActive && s.daysUntilDue(today) <= 0;
+    final date = s.nextDue;
+    return FCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      child: Column(children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          onTap: () => _edit(context, s),
+          leading: SubscriptionIcon(sub: s, size: 42),
+          title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text('${s.cycleLabel} · ${s.isActive ? _dueLabel(s, today) : '已暂停'}'),
+          trailing: Text(_price(s), style: numStyle.copyWith(fontWeight: FontWeight.w700)),
+        ),
+        if (due) ...[
+          const Divider(height: 1),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Text('${date.year}/${date.month}/${date.day}${s.hasBacklog(today) ? ' 起有多期待处理' : ' 待确认'}',
+                  style: const TextStyle(fontSize: 12, color: FinnyColors.orangeText)),
+              TextButton(onPressed: () => _settle(context, s, skip: true),
+                  child: const Text('跳过本期')),
+              FilledButton(onPressed: () => _settle(context, s),
+                  child: const Text('已扣款')),
+            ]),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  Future<void> _settle(BuildContext context, Subscription s, {bool skip = false}) async {
+    final date = s.nextDue;
+    final foreign = s.currency != 'CNY';
+    int? amount = foreign ? null : s.amountCents;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, update) {
+        return AlertDialog(
+          title: Text(skip ? '跳过本期？' : '确认扣款'),
+          scrollable: true,
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${s.name} · ${_price(s)}'),
+              Text('${date.year}年${date.month}月${date.day}日${skip ? '不记账，直接进入下一期' : '计入支出'}'),
+              if (!skip && foreign) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: '实付人民币（元）'),
+                  onChanged: (value) => update(() => amount = parseYuan(value)),
+                ),
+              ],
+            ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+            FilledButton(
+              onPressed: skip || (amount ?? 0) > 0 ? () => Navigator.pop(context, true) : null,
+              child: Text(skip ? '确认跳过' : '确认入账'),
+            ),
+          ],
+        );
+      }),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await state.settleSubscription(s, skip: skip, paidCents: skip ? null : amount);
+    } catch (_) {
+      if (context.mounted) showSnack(context, '处理失败，请刷新后核对本期账单');
+    }
   }
 
   String _dueLabel(Subscription s, DateTime today) {
@@ -115,7 +163,17 @@ class SubscriptionListPage extends StatelessWidget {
     return '${s.nextDue.month}月${s.nextDue.day}日';
   }
 
-  Future<void> _edit(BuildContext context, dynamic s) async {
+  Future<void> _edit(BuildContext context, Subscription? s) async {
+    if (isWideWindows(context)) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => Dialog(
+          backgroundColor: FinnyColors.card,
+          child: SizedBox(width: 480, child: SubscriptionSheet(state: state, existing: s)),
+        ),
+      );
+      return;
+    }
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -146,7 +204,8 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
   late int _color;
   late String _currency;
   late CycleUnit _cycleUnit;
-  late int _cycleEvery;
+  late final TextEditingController _interval;
+  late int _categoryId;
   late DateTime _startDate;
   late bool _autoRecord;
   late SubStatus _status;
@@ -166,7 +225,8 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
     _color = e?.color ?? 0xFF2F7D5B;
     _currency = e?.currency ?? 'CNY';
     _cycleUnit = e?.cycleUnit ?? CycleUnit.month;
-    _cycleEvery = e?.cycleEvery ?? 1;
+    _interval = TextEditingController(text: (e?.cycleEvery ?? 1).toString());
+    _categoryId = e?.categoryId ?? state.categories.firstWhere((c) => c.isFallback).id;
     _startDate = e?.startDate ?? state.clock();
     _autoRecord = e?.autoRecord ?? true;
     _status = e?.status ?? SubStatus.active;
@@ -177,6 +237,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
     _name.dispose();
     _amount.dispose();
     _note.dispose();
+    _interval.dispose();
     super.dispose();
   }
 
@@ -192,9 +253,14 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
       showSnack(context, '请填写有效金额');
       return;
     }
+    final interval = int.tryParse(_interval.text);
+    if (interval == null || interval < 1 || interval > 9999) {
+      showSnack(context, '周期请填写 1 至 9999 的整数');
+      return;
+    }
     setState(() => _saving = true);
     final today = state.clock();
-    final nextDue = nextDueAfter(_startDate, _cycleUnit, _cycleEvery, today);
+    final nextDue = nextDueAfter(_startDate, _cycleUnit, interval, today);
     final draft = SubscriptionDraft(
       id: widget.existing?.id,
       name: name,
@@ -203,22 +269,22 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
       amountCents: cents,
       currency: _currency,
       cycleUnit: _cycleUnit,
-      cycleEvery: _cycleEvery,
+      cycleEvery: interval,
       startDate: _startDate,
       nextDue: nextDue,
-      categoryId: state.categories
-          .where((c) => !c.isFallback)
-          .firstWhere(
-            (_) => false,
-            orElse: () => state.categories.last,
-          )
-          .id,
+      categoryId: _categoryId,
       note: _note.text.trim(),
       status: _status,
-      autoRecord: _autoRecord,
+      autoRecord: _currency == 'CNY' && _autoRecord,
     );
-    await state.saveSubscription(draft);
-    if (mounted) Navigator.pop(context);
+    try {
+      await state.saveSubscription(draft);
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSnack(context, '保存失败，请核对订阅信息');
+    }
   }
 
   Future<void> _delete() async {
@@ -249,7 +315,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Center(
+            if (!isWideWindows(context)) Center(
               child: Container(
                 width: 40, height: 5,
                 margin: const EdgeInsets.only(bottom: 14),
@@ -257,8 +323,11 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
                     color: FinnyColors.line, borderRadius: BorderRadius.circular(9)),
               ),
             ),
-            Text(widget.existing == null ? '添加订阅' : '编辑订阅',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            Row(children: [
+              Expanded(child: Text(widget.existing == null ? '添加订阅' : '编辑订阅',
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+              if (isWideWindows(context)) const CloseButton(),
+            ]),
             const SizedBox(height: 16),
             // 图标 + 名称行
             Row(children: [
@@ -304,7 +373,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
             // 金额 + 货币
             Row(children: [
               Expanded(
-                flex: 3,
+                flex: 2,
                 child: TextField(
                   controller: _amount,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -314,7 +383,9 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
               ),
               const SizedBox(width: 10),
               Expanded(
+                flex: 2,
                 child: DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _currency,
                   decoration: const InputDecoration(labelText: '货币'),
                   items: const [
@@ -335,10 +406,8 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
                 child: TextField(
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  controller: TextEditingController(text: '$_cycleEvery')
-                    ..selection = TextSelection.collapsed(offset: '$_cycleEvery'.length),
+                  controller: _interval,
                   decoration: const InputDecoration(labelText: '每'),
-                  onChanged: (v) => setState(() => _cycleEvery = int.tryParse(v) ?? 1),
                 ),
               ),
               const SizedBox(width: 10),
@@ -368,15 +437,28 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
               ),
             ),
             const SizedBox(height: 10),
+            DropdownButtonFormField<int>(
+              initialValue: _categoryId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: '支出分类'),
+              items: [
+                for (final c in state.categories)
+                  DropdownMenuItem(value: c.id, child: Text(c.name)),
+              ],
+              onChanged: (id) => setState(() => _categoryId = id!),
+            ),
+            const SizedBox(height: 10),
             // 备注
             TextField(controller: _note, decoration: const InputDecoration(labelText: '备注')),
             const SizedBox(height: 10),
-            // 自动记账开关
-            Row(children: [
+            if (_currency != 'CNY')
+              const Text('外币订阅到期后，请确认实付人民币金额再入账。',
+                  style: TextStyle(color: FinnyColors.ink2, fontSize: 13))
+            else Row(children: [
               const Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('到期自动记账', style: TextStyle(fontSize: 15)),
-                  Text('扣款日自动生成一笔支出并计入月预算',
+                  Text('打开应用时入账，多期积压时逐笔确认',
                       style: TextStyle(fontSize: 12, color: FinnyColors.ink3)),
                 ]),
               ),
@@ -475,39 +557,6 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
       ),
     );
     if (result != null) setState(() => _icon = result);
-  }
-}
-
-class _SubIcon extends StatelessWidget {
-  const _SubIcon({required this.sub, this.size = 38});
-  final Subscription sub;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final icon = sub.icon;
-    if (icon.length <= 2) {
-      return Container(
-        width: size, height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: Color(sub.color),
-          borderRadius: BorderRadius.circular(size * 0.28),
-        ),
-        child: Text(icon, style: TextStyle(fontSize: size * 0.45, color: Colors.white)),
-      );
-    }
-    return Container(
-      width: size, height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: Color(sub.color),
-        borderRadius: BorderRadius.circular(size * 0.28),
-      ),
-      child: Text(sub.name.characters.first,
-          style: TextStyle(fontSize: size * 0.4, color: Colors.white,
-              fontWeight: FontWeight.w700)),
-    );
   }
 }
 

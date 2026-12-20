@@ -2,7 +2,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// 数据库结构与默认数据。
 class FinnyDatabase {
-  static const version = 2;
+  static const version = 3;
 
   static Future<Database> open(DatabaseFactory factory, String path) {
     return factory.openDatabase(
@@ -13,6 +13,7 @@ class FinnyDatabase {
         onCreate: (db, _) => _create(db),
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) await _migrate1to2(db);
+          if (oldVersion < 3) await _migrate2to3(db);
         },
       ),
     );
@@ -69,6 +70,44 @@ class FinnyDatabase {
       });
     }
     await batch.commit(noResult: true);
+    await _migrate2to3(db);
+  }
+
+  // 保留所有本地整数主键和外键。跨设备身份与本地自增序号独立。
+  static Future<void> _migrate2to3(Database db) async {
+    // 仅属于本机。还原备份时清除同步基线，防止把旧快照的缺项误认为删除。
+    await db.execute('CREATE TABLE sync_state (id INTEGER PRIMARY KEY, document TEXT NOT NULL)');
+    await db.execute('CREATE TABLE skipped_charges (sync_id TEXT PRIMARY KEY)');
+    for (final table in ['categories', 'transactions', 'subscriptions']) {
+      await db.execute("ALTER TABLE $table ADD COLUMN sync_id TEXT NOT NULL DEFAULT ''");
+      if (table == 'categories') {
+        // 各设备初始化时使用同一套预置分类，即使后来改了名称也能识别。
+        await db.execute('''
+          UPDATE categories SET sync_id = CASE
+            WHEN is_fallback = 1 THEN 'seed:fallback'
+            WHEN id BETWEEN 1 AND ${defaultCategories.length} THEN 'seed:' || id
+            ELSE lower(hex(randomblob(16))) END''');
+      } else {
+        await db.execute('UPDATE $table SET sync_id = lower(hex(randomblob(16)))');
+      }
+      await db.execute('CREATE UNIQUE INDEX idx_${table}_sync ON $table(sync_id)');
+      await db.execute('''
+        CREATE TRIGGER ${table}_assign_id AFTER INSERT ON $table
+        WHEN NEW.sync_id = '' BEGIN
+          UPDATE $table SET sync_id = lower(hex(randomblob(16))) WHERE id = NEW.id;
+        END''');
+    }
+    await db.execute("ALTER TABLE transactions ADD COLUMN import_batch TEXT NOT NULL DEFAULT ''");
+    await db.execute('ALTER TABLE transactions ADD COLUMN import_modified INTEGER NOT NULL DEFAULT 0');
+    await db.execute('''
+      CREATE TRIGGER mark_edited_import
+      AFTER UPDATE OF amount, note, category_id, occurred_at ON transactions
+      WHEN OLD.import_batch <> '' AND OLD.import_modified = 0
+        AND (OLD.amount <> NEW.amount OR OLD.note <> NEW.note
+          OR OLD.category_id <> NEW.category_id OR OLD.occurred_at <> NEW.occurred_at)
+      BEGIN
+        UPDATE transactions SET import_modified = 1 WHERE id = NEW.id;
+      END''');
   }
 
   static const _createSubscriptionsSQL = '''

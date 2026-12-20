@@ -10,6 +10,7 @@ import '../data/subscription_model.dart';
 import '../data/subscription_repository.dart';
 import '../services/ai_client.dart';
 import '../services/settings_store.dart';
+import '../services/sync_controller.dart';
 
 enum TrendMode { week, month }
 
@@ -35,6 +36,8 @@ class CategoryChange {
 class TrendData {
   const TrendData({
     required this.mode,
+    required this.start,
+    required this.end,
     required this.title,
     required this.rangeLabel,
     required this.days,
@@ -51,6 +54,9 @@ class TrendData {
   });
 
   final TrendMode mode;
+  final DateTime start;
+  /// 已统计账单的结束时间（不含）。
+  final DateTime end;
   final String title;
   final String rangeLabel;
 
@@ -96,6 +102,13 @@ class AppState extends ChangeNotifier {
   final Repository repo;
   final SubscriptionRepository _subRepo;
   final SettingsStore settingsStore;
+  late final sync = SyncController(this);
+
+  @override
+  void dispose() {
+    sync.dispose();
+    super.dispose();
+  }
   final DateTime Function() clock;
   final Future<AiChoice?> Function(AiConfig config, String note, List<String> names) _aiCall;
 
@@ -125,9 +138,7 @@ class AppState extends ChangeNotifier {
     settings = await settingsStore.load();
     selectedPeriod = currentPeriod;
     await _reloadMeta();
-    await reload();
-    await _reloadSubscriptions();
-    await _processAutoRecord();
+    await refreshSubscriptions();
     loaded = true;
     notifyListeners();
   }
@@ -135,6 +146,15 @@ class AppState extends ChangeNotifier {
   Future<void> _reloadMeta() async {
     categories = await repo.categories();
     learned = await repo.learnedMappings();
+  }
+
+  Future<void> refreshAfterSync() async {
+    final oldStart = settings.startDay;
+    settings = await settingsStore.load();
+    if (settings.startDay != oldStart) selectedPeriod = currentPeriod;
+    await _reloadMeta();
+    await _reloadSubscriptions();
+    await reload();
   }
 
   Future<void> _reloadSubscriptions() async {
@@ -207,14 +227,37 @@ class AppState extends ChangeNotifier {
 
   // ---------- 订阅 ----------
 
+  /// 预计支出只供预留参考，实际入账后移出列表。
+  List<({Subscription subscription, DateTime due})> get pendingCharges {
+    final charges = [
+      for (final s in subscriptions)
+        for (final due in s.pendingIn(selectedPeriod))
+          (subscription: s, due: due),
+    ];
+    charges.sort((a, b) => a.due.compareTo(b.due));
+    return charges;
+  }
+
+  ({int cents, int count, int foreignCount}) get subscriptionSummary {
+    var cents = 0, count = 0, foreignCount = 0;
+    for (final charge in pendingCharges) {
+      if (charge.subscription.currency == 'CNY') {
+        cents += charge.subscription.amountCents;
+        count++;
+      } else {
+        foreignCount++;
+      }
+    }
+    return (cents: cents, count: count, foreignCount: foreignCount);
+  }
+
   Future<void> saveSubscription(SubscriptionDraft draft) async {
     if (draft.id == null) {
       await _subRepo.add(draft, now: clock());
     } else {
-      await _subRepo.update(draft.id!, draft);
+      await _subRepo.update(draft.id!, draft, now: clock());
     }
-    await _reloadSubscriptions();
-    notifyListeners();
+    await refreshSubscriptions();
   }
 
   Future<void> deleteSubscription(int id) async {
@@ -223,27 +266,26 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// App 启动时检查所有到期的 autoRecord 订阅，自动生成记账并推进 nextDue。
-  Future<void> _processAutoRecord() async {
-    final today = clock();
-    final due = await _subRepo.dueForAutoRecord(today);
-    if (due.isEmpty) return;
-    final fallback = categories.firstWhere((c) => c.isFallback);
-    for (final s in due) {
-      final categoryId = s.categoryId ?? fallback.id;
-      await repo.saveTxn(
-        TxnDraft(
-          amount: s.amountCents,
-          note: s.name,
-          categoryId: categoryId,
-          time: s.nextDue,
-          origin: EntryOrigin.manual,
-          classSource: ClassSource.rule,
-        ),
-        now: today,
-      );
-      await _subRepo.advanceDue(s.id, s.nextDue, s.cycleUnit, s.cycleEvery);
+  int get _fallbackId => categories.firstWhere((c) => c.isFallback).id;
+
+  /// 启动及恢复前台时只自动处理单期人民币扣款，多期积压留给用户逐笔操作。
+  Future<void> refreshSubscriptions() async {
+    final now = clock();
+    if (status?.isCurrent == true && !viewingCurrent) selectedPeriod = currentPeriod;
+    final items = await _subRepo.all();
+    var changed = false;
+    for (final s in items) {
+      if (!s.isActive || !s.autoRecord || s.daysUntilDue(now) > 0 || s.hasBacklog(now)) continue;
+      await _subRepo.settle(s, now: now, fallbackId: _fallbackId, automatic: true);
+      changed = true;
     }
+    subscriptions = changed ? await _subRepo.all() : items;
+    await reload();
+  }
+
+  Future<void> settleSubscription(Subscription s, {bool skip = false, int? paidCents}) async {
+    await _subRepo.settle(s, now: clock(), fallbackId: _fallbackId, skip: skip, paidCents: paidCents);
+    await _reloadSubscriptions();
     await reload();
   }
 
@@ -360,6 +402,7 @@ class AppState extends ChangeNotifier {
   Future<void> deleteCategory(int id) async {
     await repo.deleteCategory(id);
     await _reloadMeta();
+    await _reloadSubscriptions();
     await reload();
   }
 
@@ -453,7 +496,8 @@ class AppState extends ChangeNotifier {
     final days = daysBetween(start, end);
     final prevDays = daysBetween(prevStart, prevEnd);
     final elapsed = (daysBetween(start, today) + 1).clamp(0, days);
-    final daily = await repo.dailyTotals(start, end);
+    final elapsedEnd = DateTime(start.year, start.month, start.day + elapsed);
+    final daily = await repo.dailyTotals(start, elapsedEnd);
     final prevDaily = await repo.dailyTotals(prevStart, prevEnd);
 
     final current = <int>[];
@@ -481,7 +525,7 @@ class AppState extends ChangeNotifier {
 
     // 分类变化：本期至今 vs 上期同样天数。
     final sameEnd = DateTime(prevStart.year, prevStart.month, prevStart.day + elapsed);
-    final curCats = await repo.categoryTotals(start, end);
+    final curCats = await repo.categoryTotals(start, elapsedEnd);
     final prevCats = await repo.categoryTotals(prevStart, sameEnd.isAfter(prevEnd) ? prevEnd : sameEnd);
     final changes = <CategoryChange>[
       for (final id in {...curCats.keys, ...prevCats.keys})
@@ -490,6 +534,8 @@ class AppState extends ChangeNotifier {
 
     return TrendData(
       mode: mode,
+      start: start,
+      end: elapsedEnd,
       title: title,
       rangeLabel: rangeLabel,
       days: days,

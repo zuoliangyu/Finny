@@ -19,6 +19,8 @@ enum ClassSource {
 /// 账单是从哪个渠道来的。
 enum EntryOrigin {
   manual,
+  imported,
+  subscription,
   notification,
   accessibility;
 

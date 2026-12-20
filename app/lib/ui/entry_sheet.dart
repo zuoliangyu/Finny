@@ -50,14 +50,16 @@ class _EntrySheetState extends State<EntrySheet> {
   bool _saving = false;
   String _classifiedNote = '';
   BudgetStatus? _current;
+  late Txn? _existing;
 
   AppState get state => widget.state;
-  bool get _editing => widget.existing != null;
+  bool get _editing => _existing != null;
 
   @override
   void initState() {
     super.initState();
     final e = widget.existing;
+    _existing = e;
     final p = widget.parsed;
     _amount = TextEditingController(text: formatYuan(e?.amount ?? p?.amountCents ?? 0, grouping: false));
     _note = TextEditingController(text: e?.note ?? p?.note ?? '');
@@ -107,6 +109,15 @@ class _EntrySheetState extends State<EntrySheet> {
 
   int? get _amountCents => parseYuan(_amount.text);
 
+  void _copy() {
+    setState(() {
+      _existing = null;
+      _time = state.clock();
+      _source = ClassSource.manual;
+      _suggestion = null;
+    });
+  }
+
   Future<void> _save() async {
     if (_saving) return;
     final cents = _amountCents;
@@ -116,12 +127,12 @@ class _EntrySheetState extends State<EntrySheet> {
     }
     setState(() => _saving = true);
     final draft = TxnDraft(
-      id: widget.existing?.id,
+      id: _existing?.id,
       amount: cents,
       note: _note.text.trim(),
       categoryId: _categoryId,
       time: _time,
-      origin: widget.existing?.origin ?? EntryOrigin.manual,
+      origin: _existing?.origin ?? EntryOrigin.manual,
       classSource: _source,
     );
     final alerts = await state.save(draft);
@@ -143,7 +154,7 @@ class _EntrySheetState extends State<EntrySheet> {
       ),
     );
     if (ok != true) return;
-    await state.deleteTxn(widget.existing!.id);
+    await state.deleteTxn(_existing!.id);
     if (mounted) Navigator.pop(context, const <String>[]);
   }
 
@@ -151,8 +162,8 @@ class _EntrySheetState extends State<EntrySheet> {
     final date = await showDatePicker(
       context: context,
       initialDate: _time,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(state.clock().year + 1, 12, 31),
+      firstDate: _time.year < 2000 ? _time : DateTime(2000),
+      lastDate: _time.year > state.clock().year + 1 ? _time : DateTime(state.clock().year + 1, 12, 31),
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_time));
@@ -230,8 +241,21 @@ class _EntrySheetState extends State<EntrySheet> {
                   ),
                 ),
                 if (widget.input != null) _echo(),
-                if (_editing)
-                  const Text('编辑记录', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                if (widget.existing != null)
+                  Row(children: [
+                    Expanded(
+                      child: Text(_editing ? '编辑记录' : '新增记录',
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                    ),
+                    if (_editing)
+                      TextButton.icon(
+                        onPressed: _saving || _classifying ? null : _copy,
+                        icon: const Icon(Icons.copy_outlined, size: 16),
+                        label: const Text('再记一笔'),
+                      )
+                    else
+                      const Text('原记录保留', style: TextStyle(color: FinnyColors.ink2)),
+                  ]),
                 _amountField(),
                 const SizedBox(height: 4),
                 _categoryRow(),
@@ -250,7 +274,7 @@ class _EntrySheetState extends State<EntrySheet> {
                       SizedBox(
                         height: 50,
                         child: OutlinedButton(
-                          onPressed: _delete,
+                          onPressed: _saving ? null : _delete,
                           style: OutlinedButton.styleFrom(
                             foregroundColor: FinnyColors.red,
                             side: const BorderSide(color: Color(0xFFF0C9C3)),
@@ -508,7 +532,7 @@ class _EntrySheetState extends State<EntrySheet> {
     final s = _current;
     final cents = _amountCents ?? 0;
     if (s == null || !s.hasBudget || !s.period.contains(_time)) return const SizedBox.shrink();
-    final old = widget.existing;
+    final old = _existing;
     final oldInPeriod = old != null && s.period.contains(old.time) ? old.amount : 0;
     final remaining = s.remaining! - cents + oldInPeriod;
     final today = dateOnly(state.clock());

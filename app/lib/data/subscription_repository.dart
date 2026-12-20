@@ -1,5 +1,7 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../core/period.dart';
+import 'models.dart';
 import 'subscription_model.dart';
 
 /// 订阅相关的数据库读写。
@@ -7,8 +9,6 @@ class SubscriptionRepository {
   SubscriptionRepository(this.db);
 
   final Database db;
-
-  // ---------- 读 ----------
 
   Future<List<Subscription>> all({bool activeOnly = false}) async {
     final rows = await db.query(
@@ -19,28 +19,16 @@ class SubscriptionRepository {
     return rows.map(Subscription.fromRow).toList();
   }
 
-  Future<Subscription?> byId(int id) async {
-    final rows = await db.query('subscriptions', where: 'id = ?', whereArgs: [id], limit: 1);
+  Future<Subscription?> byId(int id, {DatabaseExecutor? executor}) async {
+    final rows = await (executor ?? db).query(
+      'subscriptions', where: 'id = ?', whereArgs: [id], limit: 1,
+    );
     return rows.isEmpty ? null : Subscription.fromRow(rows.first);
   }
 
-  /// 本月将扣的订阅总金额（仅 CNY，active）。
-  Future<int> monthlyTotalCny(DateTime month) async {
-    final start = DateTime(month.year, month.month, 1);
-    final end = DateTime(month.year, month.month + 1, 1);
-    final rows = await db.query(
-      'subscriptions',
-      where: "status = 'active' AND currency = 'CNY' AND next_due >= ? AND next_due < ?",
-      whereArgs: [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
-    );
-    return rows.fold<int>(0, (s, r) => s + (r['amount_cents'] as int));
-  }
-
-  // ---------- 写 ----------
-
-  Future<int> add(SubscriptionDraft d, {DateTime? now}) async {
-    final ts = (now ?? DateTime.now()).millisecondsSinceEpoch;
-    return db.insert('subscriptions', {
+  Map<String, Object?> _values(SubscriptionDraft d, DateTime due) {
+    if (d.cycleEvery < 1) throw ArgumentError('周期必须为正数');
+    return {
       'name': d.name.trim(),
       'icon': d.icon.trim(),
       'color': d.color,
@@ -48,94 +36,93 @@ class SubscriptionRepository {
       'currency': d.currency,
       'cycle_unit': d.cycleUnit.name,
       'cycle_every': d.cycleEvery,
-      'start_date': d.startDate.millisecondsSinceEpoch,
-      'next_due': d.nextDue.millisecondsSinceEpoch,
+      'start_date': dateOnly(d.startDate).millisecondsSinceEpoch,
+      'next_due': due.millisecondsSinceEpoch,
       'category_id': d.categoryId,
       'note': d.note.trim(),
       'status': d.status.name,
-      'auto_record': d.autoRecord ? 1 : 0,
-      'created_at': ts,
+      'auto_record': d.autoRecord && d.currency == 'CNY' ? 1 : 0,
+    };
+  }
+
+  Future<int> add(SubscriptionDraft d, {DateTime? now}) async {
+    final due = nextDueAfter(d.startDate, d.cycleUnit, d.cycleEvery, d.nextDue);
+    return db.insert('subscriptions', {
+      ..._values(d, due),
+      'created_at': (now ?? DateTime.now()).millisecondsSinceEpoch,
     });
   }
 
-  Future<void> update(int id, SubscriptionDraft d) async {
-    await db.update(
-      'subscriptions',
-      {
-        'name': d.name.trim(),
-        'icon': d.icon.trim(),
-        'color': d.color,
-        'amount_cents': d.amountCents,
-        'currency': d.currency,
-        'cycle_unit': d.cycleUnit.name,
-        'cycle_every': d.cycleEvery,
-        'start_date': d.startDate.millisecondsSinceEpoch,
-        'next_due': d.nextDue.millisecondsSinceEpoch,
-        'category_id': d.categoryId,
-        'note': d.note.trim(),
-        'status': d.status.name,
-        'auto_record': d.autoRecord ? 1 : 0,
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+  Future<void> update(int id, SubscriptionDraft d, {DateTime? now}) async {
+    await db.transaction((txn) async {
+      final old = await byId(id, executor: txn);
+      if (old == null) return;
+      final today = dateOnly(now ?? DateTime.now());
+      // 编辑名称、金额等不重置进度。恢复时直接略过暂停期间的期次。
+      var due = old.nextDue;
+      if (old.startDate != dateOnly(d.startDate) ||
+          old.cycleUnit != d.cycleUnit || old.cycleEvery != d.cycleEvery) {
+        final todayHandled = old.nextDue.isAfter(today) &&
+            nextDueAfter(old.startDate, old.cycleUnit, old.cycleEvery, today) == today;
+        due = nextDueAfter(d.startDate, d.cycleUnit, d.cycleEvery,
+            todayHandled ? DateTime(today.year, today.month, today.day + 1) : today);
+      } else if (!old.isActive && d.status == SubStatus.active && due.isBefore(today)) {
+        due = nextDueAfter(d.startDate, d.cycleUnit, d.cycleEvery, today);
+      }
+      await txn.update('subscriptions', _values(d, due), where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   Future<void> delete(int id) async {
     await db.delete('subscriptions', where: 'id = ?', whereArgs: [id]);
   }
 
-  /// 推进 nextDue 到下一个周期。由 AppState 在记账后调用。
-  Future<void> advanceDue(int id, DateTime current, CycleUnit unit, int every) async {
-    final next = _addCycle(current, unit, every);
-    await db.update(
-      'subscriptions',
-      {'next_due': next.millisecondsSinceEpoch},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
+  /// 事务内复核期次，再写账并推进进度，重复点击和并发刷新只会处理一次。
+  Future<void> settle(
+    Subscription expected, {
+    required DateTime now,
+    required int fallbackId,
+    bool automatic = false,
+    bool skip = false,
+    int? paidCents,
+  }) async {
+    await db.transaction((txn) async {
+      final s = await byId(expected.id, executor: txn);
+      if (s == null || !s.isActive || s.nextDue != expected.nextDue ||
+          s.daysUntilDue(now) > 0) {
+        return;
+      }
+      if (automatic && (!s.autoRecord || s.hasBacklog(now))) return;
+      final source = (await txn.query('subscriptions', columns: ['sync_id'],
+          where: 'id = ?', whereArgs: [s.id])).single;
+      final day = s.nextDue.toIso8601String().split('T').first;
+      final chargeId = 'charge:${source['sync_id']}:$day';
+      if (skip) {
+        await txn.insert('skipped_charges', {'sync_id': chargeId},
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+      } else {
+        final amount = paidCents ?? (s.currency == 'CNY' ? s.amountCents : null);
+        if (amount == null || amount <= 0) throw ArgumentError('请填写实付人民币金额');
+        final existing = await txn.query('transactions', columns: ['id'],
+            where: 'sync_id = ?', whereArgs: [chargeId]);
+        if (existing.isEmpty) {
+          await txn.insert('transactions', {
+            'sync_id': chargeId,
+            'amount': amount,
+            'note': s.name,
+            'category_id': s.categoryId ?? fallbackId,
+            'occurred_at': s.nextDue.millisecondsSinceEpoch,
+            'created_at': now.millisecondsSinceEpoch,
+            'origin': EntryOrigin.subscription.name,
+            'class_source': ClassSource.rule.name,
+          });
+        }
+      }
+      await txn.update('subscriptions',
+          {'next_due': s.followingDue.millisecondsSinceEpoch},
+          where: 'id = ?', whereArgs: [s.id]);
+    });
   }
-
-  /// 把 status 改成 paused / active。
-  Future<void> setStatus(int id, SubStatus status) async {
-    await db.update(
-      'subscriptions',
-      {'status': status.name},
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-  }
-
-  // ---------- 检查过期需要自动记账 ----------
-
-  /// 返回所有 active、autoRecord=1、nextDue <= today 的订阅。
-  Future<List<Subscription>> dueForAutoRecord(DateTime today) async {
-    final ts = DateTime(today.year, today.month, today.day + 1).millisecondsSinceEpoch;
-    final rows = await db.query(
-      'subscriptions',
-      where: "status = 'active' AND auto_record = 1 AND next_due < ?",
-      whereArgs: [ts],
-      orderBy: 'next_due ASC',
-    );
-    return rows.map(Subscription.fromRow).toList();
-  }
-}
-
-DateTime _addCycle(DateTime d, CycleUnit unit, int every) {
-  return switch (unit) {
-    CycleUnit.day => d.add(Duration(days: every)),
-    CycleUnit.week => d.add(Duration(days: every * 7)),
-    CycleUnit.month => _addMonths(d, every),
-    CycleUnit.year => _addMonths(d, every * 12),
-  };
-}
-
-DateTime _addMonths(DateTime d, int months) {
-  final totalMonths = d.month - 1 + months;
-  final year = d.year + totalMonths ~/ 12;
-  final month = totalMonths % 12 + 1;
-  final lastDay = DateTime(year, month + 1, 0).day;
-  return DateTime(year, month, d.day.clamp(1, lastDay));
 }
 
 class SubscriptionDraft {

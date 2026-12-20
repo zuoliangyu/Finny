@@ -1,4 +1,3 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/money.dart';
@@ -7,18 +6,11 @@ import '../data/subscription_model.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
 
-/// 首页顶部：订阅卡片堆叠 + 时间轴 + 快速记账栏。
+/// 订阅管理页的扣款卡片与时间轴。
 class SubscriptionDeck extends StatefulWidget {
-  const SubscriptionDeck({
-    super.key,
-    required this.state,
-    required this.onRecord,
-    required this.onManage,
-  });
+  const SubscriptionDeck({super.key, required this.state});
 
   final AppState state;
-  final VoidCallback onRecord;
-  final VoidCallback onManage;
 
   @override
   State<SubscriptionDeck> createState() => _SubscriptionDeckState();
@@ -30,132 +22,42 @@ class _SubscriptionDeckState extends State<SubscriptionDeck> {
   AppState get state => widget.state;
 
   @override
-  void didUpdateWidget(SubscriptionDeck old) {
-    super.didUpdateWidget(old);
-    final subs = state.subscriptions.where((s) => s.isActive).toList();
-    if (_focused >= subs.length) _focused = 0;
-  }
-
-  @override
   Widget build(BuildContext context) {
     final subs = state.subscriptions.where((s) => s.isActive).toList();
-    subs.sort((a, b) => a.nextDue.compareTo(b.nextDue));
+    if (subs.isEmpty) return const SizedBox.shrink();
+    final index = _focused.clamp(0, subs.length - 1);
     final today = state.clock();
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        // 顶部日期行
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 16, 0),
-          child: Row(children: [
-            GestureDetector(
-              onTap: widget.onManage,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    subs.isEmpty
-                        ? '暂无订阅'
-                        : '${subs[_focused.clamp(0, subs.length - 1)].daysUntilDue(today)} 天后',
-                    style: const TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.5,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    _dateLabel(today),
-                    style: const TextStyle(fontSize: 14, color: FinnyColors.ink2),
-                  ),
-                ],
-              ),
-            ),
-            const Spacer(),
-            _TopButton(icon: Icons.add, onTap: widget.onManage),
-          ]),
-        ),
-        const SizedBox(height: 16),
-        // 卡片堆叠区
-        if (subs.isEmpty)
-          GestureDetector(
-            onTap: widget.onManage,
-            child: Container(
-              height: 200,
-              margin: const EdgeInsets.symmetric(horizontal: 32),
-              decoration: BoxDecoration(
-                color: FinnyColors.card,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: const [
-                  BoxShadow(color: Color(0x14000000), blurRadius: 20, offset: Offset(0, 6)),
-                ],
-              ),
-              child: const Center(
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.add_circle_outline, color: FinnyColors.ink3, size: 36),
-                  SizedBox(height: 8),
-                  Text('添加订阅', style: TextStyle(color: FinnyColors.ink2, fontSize: 15)),
-                ]),
-              ),
-            ),
-          )
-        else
-          GestureDetector(
-            onHorizontalDragEnd: (d) {
-              if (d.primaryVelocity == null) return;
-              setState(() {
-                if (d.primaryVelocity! < -100) {
-                  _focused = (_focused + 1).clamp(0, subs.length - 1);
-                } else if (d.primaryVelocity! > 100) {
-                  _focused = (_focused - 1).clamp(0, subs.length - 1);
-                }
-              });
-            },
-            child: SizedBox(
-              height: 240,
-              child: _CardStack(
-                subs: subs,
-                focused: _focused,
-                today: today,
-                onTap: (i) => setState(() => _focused = i),
-              ),
-            ),
+    final days = subs[index].daysUntilDue(today);
+    final label = days < 0 ? '已逾期 ${-days} 天' : days == 0 ? '今天到期' : '$days 天后';
+    void focus(int i) => setState(() => _focused = i.clamp(0, subs.length - 1));
+    return Column(children: [
+      Row(children: [
+        Expanded(child: Text(label, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+        if (subs.length > 1) ...[
+          IconButton(tooltip: '上一项', onPressed: index > 0 ? () => focus(index - 1) : null,
+              icon: const Icon(Icons.chevron_left)),
+          Text('${index + 1} / ${subs.length}'),
+          IconButton(tooltip: '下一项', onPressed: index + 1 < subs.length ? () => focus(index + 1) : null,
+              icon: const Icon(Icons.chevron_right)),
+        ],
+      ]),
+      GestureDetector(
+        onHorizontalDragEnd: (d) {
+          final speed = d.primaryVelocity ?? 0;
+          if (speed.abs() > 100) focus(index + (speed < 0 ? 1 : -1));
+        },
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 34, left: 12),
+            child: _CardStack(subs: subs, focused: index, today: today),
           ),
-        const SizedBox(height: 12),
-        // 时间轴
-        if (subs.isNotEmpty)
-          _Timeline(subs: subs, focused: _focused, today: today, onTap: (i) => setState(() => _focused = i)),
-        const SizedBox(height: 8),
-      ],
-    );
+        ),
+      ),
+      _Timeline(subs: subs, focused: index, today: today, onTap: focus),
+      const SizedBox(height: 14),
+    ]);
   }
-
-  String _dateLabel(DateTime d) =>
-      '${_weekdayFull[d.weekday - 1]} · ${d.month}月${d.day}日';
-
-  static const _weekdayFull = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-}
-
-class _TopButton extends StatelessWidget {
-  const _TopButton({required this.icon, required this.onTap});
-  final IconData icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Material(
-        color: FinnyColors.card,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: SizedBox(
-            width: 42,
-            height: 42,
-            child: Icon(icon, size: 20, color: FinnyColors.ink2),
-          ),
-        ),
-      );
 }
 
 /// 扇形卡片堆叠——所有卡以底部中心为轴旋转，像手握扑克牌。
@@ -164,13 +66,11 @@ class _CardStack extends StatelessWidget {
     required this.subs,
     required this.focused,
     required this.today,
-    required this.onTap,
   });
 
   final List<Subscription> subs;
   final int focused;
   final DateTime today;
-  final ValueChanged<int> onTap;
 
   static const _cardW = 300.0;
   static const _cardH = 185.0;
@@ -260,7 +160,7 @@ class _FrontCard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
             child: Row(children: [
-              _SubIcon(sub: sub, size: 44),
+              SubscriptionIcon(sub: sub, size: 44),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -353,7 +253,7 @@ class _DashedLinePainter extends CustomPainter {
   bool shouldRepaint(_DashedLinePainter _) => false;
 }
 
-/// 时间轴：显示未来 14 天，有订阅的日期标出来。
+/// 时间轴：展示扣款日前后三天。
 class _Timeline extends StatelessWidget {
   const _Timeline({
     required this.subs,
@@ -369,11 +269,10 @@ class _Timeline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 居中显示以 focused 订阅的 nextDue 为中心的 ±7 天
+    // 居中显示以 focused 订阅的 nextDue 为中心的 ±3 天
     final focusedDue = subs[focused.clamp(0, subs.length - 1)].nextDue;
     final center = DateTime(focusedDue.year, focusedDue.month, focusedDue.day);
-    final start = center.subtract(const Duration(days: 7));
-    final days = List.generate(15, (i) => start.add(Duration(days: i)));
+    final days = List.generate(7, (i) => DateTime(center.year, center.month, center.day + i - 3));
 
     // 哪些日期有订阅
     final dueMap = <DateTime, List<Subscription>>{};
@@ -384,16 +283,13 @@ class _Timeline extends StatelessWidget {
 
     return SizedBox(
       height: 56,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: days.length,
-        itemBuilder: (context, i) {
+      child: Row(
+        children: List.generate(days.length, (i) {
           final day = days[i];
           final isToday = dateOnly(today) == day;
           final isFocused = day == center;
           final daySubs = dueMap[day] ?? [];
-          return GestureDetector(
+          return Expanded(child: GestureDetector(
             onTap: () {
               if (daySubs.isNotEmpty) {
                 final subIdx = subs.indexOf(daySubs.first);
@@ -433,37 +329,22 @@ class _Timeline extends StatelessWidget {
                 ],
               ),
             ),
-          );
-        },
+          ));
+        }),
       ),
     );
   }
 }
 
 /// 订阅图标：emoji 或首字母色块。
-class _SubIcon extends StatelessWidget {
-  const _SubIcon({required this.sub, this.size = 38});
+class SubscriptionIcon extends StatelessWidget {
+  const SubscriptionIcon({super.key, required this.sub, required this.size});
   final Subscription sub;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final icon = sub.icon;
-    // 如果是 URL
-    if (icon.startsWith('http')) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(size * 0.28),
-        child: Image.network(icon, width: size, height: size, fit: BoxFit.cover,
-            errorBuilder: (_, e, s) => _fallback()),
-      );
-    }
-    if (icon.endsWith('.svg')) {
-      return SvgPicture.asset(icon, width: size, height: size);
-    }
-    return _fallback();
-  }
-
-  Widget _fallback() => Container(
+    return Container(
         width: size,
         height: size,
         alignment: Alignment.center,
@@ -472,8 +353,9 @@ class _SubIcon extends StatelessWidget {
           borderRadius: BorderRadius.circular(size * 0.28),
         ),
         child: Text(
-          sub.icon.length <= 2 ? sub.icon : sub.name.characters.first,
+          sub.icon.characters.length == 1 ? sub.icon : sub.name.characters.first,
           style: TextStyle(fontSize: size * 0.4, color: Colors.white),
         ),
       );
+  }
 }

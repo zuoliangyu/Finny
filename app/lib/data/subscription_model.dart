@@ -1,3 +1,5 @@
+import '../core/period.dart';
+
 /// 订阅周期单位。
 enum CycleUnit {
   day,
@@ -73,13 +75,30 @@ class Subscription {
   final DateTime createdAt;
 
   /// 距今天还有几天到期（负数为已过期）。
-  int daysUntilDue(DateTime today) {
-    final d = DateTime(nextDue.year, nextDue.month, nextDue.day);
-    final t = DateTime(today.year, today.month, today.day);
-    return d.difference(t).inDays;
-  }
+  int daysUntilDue(DateTime today) => daysBetween(today, nextDue);
 
   bool get isActive => status == SubStatus.active;
+
+  /// 每次都以首次扣款日为基准，避免二月末将后续扣款日永久提前。
+  DateTime get followingDue => nextDueAfter(
+        startDate, cycleUnit, cycleEvery,
+        DateTime(nextDue.year, nextDue.month, nextDue.day + 1),
+      );
+
+  bool hasBacklog(DateTime today) =>
+      isActive && !followingDue.isAfter(dateOnly(today));
+
+  /// 只展开预算周期内尚未处理的期次，跳过更早的积压。
+  Iterable<DateTime> pendingIn(Period period) sync* {
+    if (!isActive) return;
+    final from = period.start.isAfter(nextDue) ? period.start : nextDue;
+    var due = nextDueAfter(startDate, cycleUnit, cycleEvery, from);
+    while (due.isBefore(period.end)) {
+      yield due;
+      due = nextDueAfter(startDate, cycleUnit, cycleEvery,
+          DateTime(due.year, due.month, due.day + 1));
+    }
+  }
 
   String get cycleLabel {
     if (cycleEvery == 1) return '每${cycleUnit.label}';
@@ -88,23 +107,33 @@ class Subscription {
     return '每 $cycleEvery ${cycleUnit.label}';
   }
 
-  factory Subscription.fromRow(Map<String, Object?> row) => Subscription(
+  factory Subscription.fromRow(Map<String, Object?> row) {
+    final every = row['cycle_every'] as int? ?? 1;
+    final unit = CycleUnit.parse(row['cycle_unit'] as String? ?? 'month');
+    final currency = row['currency'] as String? ?? 'CNY';
+    final start = DateTime.fromMillisecondsSinceEpoch(row['start_date'] as int);
+    final due = DateTime.fromMillisecondsSinceEpoch(row['next_due'] as int);
+    // 旧表允许零周期，保留条目供手动修正，禁止自动扣款。
+    final interval = every > 0 ? every : 1;
+    return Subscription(
         id: row['id'] as int,
         name: row['name'] as String,
         icon: row['icon'] as String? ?? '📦',
         color: row['color'] as int? ?? 0xFF2F7D5B,
         amountCents: row['amount_cents'] as int,
-        currency: row['currency'] as String? ?? 'CNY',
-        cycleUnit: CycleUnit.parse(row['cycle_unit'] as String? ?? 'month'),
-        cycleEvery: row['cycle_every'] as int? ?? 1,
-        startDate: DateTime.fromMillisecondsSinceEpoch(row['start_date'] as int),
-        nextDue: DateTime.fromMillisecondsSinceEpoch(row['next_due'] as int),
+        currency: currency,
+        cycleUnit: unit,
+        cycleEvery: interval,
+        startDate: dateOnly(start),
+        nextDue: nextDueAfter(start, unit, interval, due),
         categoryId: row['category_id'] as int?,
         note: row['note'] as String? ?? '',
         status: SubStatus.parse(row['status'] as String?),
-        autoRecord: (row['auto_record'] as int? ?? 1) == 1,
+        autoRecord: currency == 'CNY' && every > 0 &&
+            (row['auto_record'] as int? ?? 1) == 1,
         createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
       );
+  }
 
   Subscription copyWith({
     String? name,
@@ -140,12 +169,13 @@ class Subscription {
       );
 }
 
-/// 计算第 k 次扣款日（k ≥ 1），和 Calends 的 nthCharge 逻辑一致。
+/// 从首次扣款日算第 k 期，k = 0 即首次扣款日。
 DateTime nthCharge(DateTime start, CycleUnit unit, int every, int k) {
+  if (every < 1) throw ArgumentError.value(every, 'every', '周期必须为正数');
   final n = every * k;
   return switch (unit) {
-    CycleUnit.day => start.add(Duration(days: n)),
-    CycleUnit.week => start.add(Duration(days: n * 7)),
+    CycleUnit.day => DateTime(start.year, start.month, start.day + n),
+    CycleUnit.week => DateTime(start.year, start.month, start.day + n * 7),
     CycleUnit.month => _addMonths(start, n),
     CycleUnit.year => _addMonths(start, n * 12),
   };
@@ -153,28 +183,19 @@ DateTime nthCharge(DateTime start, CycleUnit unit, int every, int k) {
 
 /// 推算从 anchor 往后第一个 >= today 的扣款日。
 DateTime nextDueAfter(DateTime anchor, CycleUnit unit, int every, DateTime today) {
-  final todayOnly = DateTime(today.year, today.month, today.day);
-  var d = DateTime(anchor.year, anchor.month, anchor.day);
-  if (!d.isBefore(todayOnly)) return d;
-  // 快速跳过：先用整数除法跳到大概位置
-  final diff = todayOnly.difference(d).inDays;
-  final cycleDays = _approxCycleDays(unit, every);
-  if (cycleDays > 0) {
-    final skip = diff ~/ cycleDays;
-    if (skip > 1) d = nthCharge(anchor, unit, every, skip - 1);
-  }
-  while (d.isBefore(todayOnly)) {
-    d = _addCycle(d, unit, every);
-  }
-  return d;
+  if (every < 1) throw ArgumentError.value(every, 'every', '周期必须为正数');
+  final target = dateOnly(today);
+  if (!anchor.isBefore(target)) return dateOnly(anchor);
+  final elapsed = switch (unit) {
+    CycleUnit.day => daysBetween(anchor, target),
+    CycleUnit.week => daysBetween(anchor, target) ~/ 7,
+    CycleUnit.month => (target.year - anchor.year) * 12 + target.month - anchor.month,
+    CycleUnit.year => target.year - anchor.year,
+  };
+  final k = elapsed ~/ every;
+  final due = nthCharge(anchor, unit, every, k);
+  return due.isBefore(target) ? nthCharge(anchor, unit, every, k + 1) : due;
 }
-
-DateTime _addCycle(DateTime d, CycleUnit unit, int every) => switch (unit) {
-      CycleUnit.day => d.add(Duration(days: every)),
-      CycleUnit.week => d.add(Duration(days: every * 7)),
-      CycleUnit.month => _addMonths(d, every),
-      CycleUnit.year => _addMonths(d, every * 12),
-    };
 
 /// 月份加法：保留日（31号加一个月 → 目标月末日）。
 DateTime _addMonths(DateTime d, int months) {
@@ -184,10 +205,3 @@ DateTime _addMonths(DateTime d, int months) {
   final lastDay = DateTime(year, month + 1, 0).day;
   return DateTime(year, month, d.day.clamp(1, lastDay));
 }
-
-double _approxCycleDays(CycleUnit unit, int every) => switch (unit) {
-      CycleUnit.day => every.toDouble(),
-      CycleUnit.week => every * 7.0,
-      CycleUnit.month => every * 30.44,
-      CycleUnit.year => every * 365.25,
-    };

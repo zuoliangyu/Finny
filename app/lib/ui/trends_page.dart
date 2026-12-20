@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/money.dart';
 import '../state/app_state.dart';
+import 'search_page.dart';
 import 'theme.dart';
 
 class TrendsPage extends StatefulWidget {
@@ -157,10 +158,26 @@ class _TrendsPageState extends State<TrendsPage> {
               padding: EdgeInsets.symmetric(vertical: 14),
               child: Text('还没有数据', style: TextStyle(color: FinnyColors.ink3)),
             ),
-          for (final ch in d.categoryChanges) _categoryRow(ch, maxValue),
+          for (final ch in d.categoryChanges)
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => _openCategory(d, ch.categoryId),
+              child: _categoryRow(ch, maxValue),
+            ),
         ],
       ),
     );
+  }
+
+  Future<void> _openCategory(TrendData data, int id) async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => SearchPage(
+        state: widget.state,
+        categoryId: id,
+        range: (start: data.start, end: data.end),
+      ),
+    ));
+    if (mounted) await _load();
   }
 
   Widget _categoryRow(CategoryChange ch, int maxValue) {
@@ -181,7 +198,8 @@ class _TrendsPageState extends State<TrendsPage> {
       child: Row(children: [
         CategoryBadge(icon: c.icon, color: c.color, size: 28),
         const SizedBox(width: 10),
-        SizedBox(width: 40, child: Text(c.name, style: const TextStyle(fontSize: 13))),
+        SizedBox(width: 40, child: Text(c.name, style: const TextStyle(fontSize: 13),
+            maxLines: 1, overflow: TextOverflow.ellipsis)),
         Expanded(
           child: ClipRRect(
             borderRadius: BorderRadius.circular(99),
@@ -203,6 +221,7 @@ class _TrendsPageState extends State<TrendsPage> {
           width: 50,
           child: Text(diff, textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: diffColor)),
         ),
+        const Icon(Icons.chevron_right, color: FinnyColors.ink3, size: 16),
       ]),
     );
   }

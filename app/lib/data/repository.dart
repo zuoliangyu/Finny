@@ -1,6 +1,7 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../core/classifier.dart';
+import '../core/money.dart';
 import 'models.dart';
 
 /// 所有数据库读写集中在这里，界面层不直接写 SQL。
@@ -132,11 +133,41 @@ class Repository {
   }
 
   /// [start, end) 区间内的账单，新的在前。
-  Future<List<Txn>> txnsBetween(DateTime start, DateTime end) async {
+  Future<List<Txn>> txnsBetween(DateTime start, DateTime end) =>
+      searchTxns(range: (start: start, end: end));
+
+  /// 在指定的 [start, end) 或全部时间内查找，金额精确匹配，文本按字面包含匹配。
+  Future<List<Txn>> searchTxns({
+    String query = '',
+    ({DateTime start, DateTime end})? range,
+    int? categoryId,
+  }) async {
+    final conditions = <String>[];
+    final args = <Object?>[];
+    if (range != null) {
+      conditions.add('occurred_at >= ? AND occurred_at < ?');
+      args.addAll([range.start.millisecondsSinceEpoch, range.end.millisecondsSinceEpoch]);
+    }
+    if (categoryId != null) {
+      conditions.add('category_id = ?');
+      args.add(categoryId);
+    }
+    final text = query.trim();
+    if (text.isNotEmpty) {
+      // 较长的数字串按备注查找，避免转成分后超出整数范围。
+      final cents = text.length <= 16 ? parseYuan(text) : null;
+      final matches = [
+        if (cents != null) 'amount = ?',
+        'instr(lower(note), lower(?)) > 0',
+        'category_id IN (SELECT id FROM categories WHERE instr(lower(name), lower(?)) > 0)',
+      ];
+      conditions.add('(${matches.join(' OR ')})');
+      args.addAll([?cents, text, text]);
+    }
     final rows = await db.query(
       'transactions',
-      where: 'occurred_at >= ? AND occurred_at < ?',
-      whereArgs: [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch],
+      where: conditions.isEmpty ? null : conditions.join(' AND '),
+      whereArgs: args,
       orderBy: 'occurred_at DESC, id DESC',
     );
     return rows.map(Txn.fromRow).toList();

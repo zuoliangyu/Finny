@@ -1,9 +1,16 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
 import '../services/ai_client.dart';
+import '../services/settings_store.dart';
 import '../state/app_state.dart';
+import 'backup_page.dart';
 import 'budget_page.dart';
+import 'csv_import_page.dart';
+import 'subscription_page.dart';
+import 'sync_page.dart';
 import 'theme.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -96,6 +103,7 @@ class _SettingsPageState extends State<SettingsPage> {
       listenable: state,
       builder: (context, _) {
         final s = state.settings;
+        final store = state.settingsStore;
         return Scaffold(
           appBar: AppBar(title: const Text('设置')),
           body: Narrow(
@@ -104,17 +112,27 @@ class _SettingsPageState extends State<SettingsPage> {
               children: [
                 FCard(
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                  child: InkWell(
-                    onTap: () => _open(BudgetPage(state: state)),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 14),
-                      child: Row(children: [
-                        Expanded(child: Text('月预算', style: TextStyle(fontSize: 15))),
-                        Text('›', style: TextStyle(color: FinnyColors.ink2, fontSize: 18)),
-                      ]),
+                  child: Column(children: [
+                    _link('月预算', BudgetPage(state: state)),
+                    const Divider(height: 1),
+                    _link('订阅管理', SubscriptionListPage(state: state)),
+                    const Divider(height: 1),
+                    _link('导入账单', CsvImportPage(state: state)),
+                    const Divider(height: 1),
+                    _link('个人同步', SyncPage(state: state)),
+                    const Divider(height: 1),
+                    _link('备份与恢复', BackupPage(state: state)),
+                  ]),
+                ),
+                if (Platform.isWindows && store is DeviceSettingsStore)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                    child: SelectableText(
+                      '${store.portableFile == null ? '安装版' : '便携版'} · 数据目录\n'
+                      '${File(state.repo.db.path).parent.path}',
+                      style: const TextStyle(fontSize: 12, color: FinnyColors.ink2),
                     ),
                   ),
-                ),
                 _groupTitle('AI 接口（任意兼容 OpenAI 的接口）'),
                 FCard(
                   child: Column(
@@ -176,7 +194,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Key 保存在本机系统密钥库里。每次只把这一句描述和分类名单发给 AI，不发金额和其他账本数据。',
+                        'Key 保存在本机系统密钥库。调用 AI 时，消费描述和分类名会发送到你指定的接口，请避免在备注中填写敏感信息。',
                         style: TextStyle(fontSize: 12, color: FinnyColors.ink3, height: 1.5),
                       ),
                     ],
@@ -291,6 +309,13 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+
+  Widget _link(String title, Widget page) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(title, style: const TextStyle(fontSize: 15)),
+        trailing: const Icon(Icons.chevron_right, size: 18),
+        onTap: () => _open(page),
+      );
 
   Widget _groupTitle(String text) => Padding(
         padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),

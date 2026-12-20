@@ -68,6 +68,9 @@ void main() {
     });
 
     test('数量词后的数字不当金额', () {
+      expect(EntryParser.parse('咖啡 2 杯', now).amountCents, isNull);
+      expect(EntryParser.parse('2杯奶茶', now).amountCents, isNull);
+      expect(EntryParser.parse('咖啡 2 杯 35 元', now).amountCents, 3500);
       final r = EntryParser.parse('3杯奶茶 45', now);
       expect(r.amountCents, 4500);
       expect(r.note, '3杯奶茶');
