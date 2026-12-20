@@ -10,7 +10,7 @@ dependencies:
   archive: ^4.7.1
   crypto: ^3.0.6
   cryptography: ^2.7.0
-  csv: ^6.0.0
+  csv: ^8.1.0
   file_picker: ^13.6.3
   flutter:
     sdk: flutter

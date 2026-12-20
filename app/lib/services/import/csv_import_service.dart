@@ -9,6 +9,19 @@ import 'package:finny/state/app_state.dart';
 import 'package:finny/services/backup/backup_service.dart';
 import 'package:finny/services/import/bill_xlsx.dart';
 
+bool _hasUnclosedQuote(String input) {
+  var inQuotes = false;
+  for (var i = 0; i < input.length; i++) {
+    if (input.codeUnitAt(i) != 0x22) continue;
+    if (inQuotes && i + 1 < input.length && input.codeUnitAt(i + 1) == 0x22) {
+      i++;
+    } else {
+      inQuotes = !inQuotes;
+    }
+  }
+  return inQuotes;
+}
+
 enum CsvColumn {
   time('时间', ['时间', '交易时间', '日期', '交易日期', '日期时间', 'time', 'date', 'datetime']),
   amount('金额', ['金额', '金额(元)', '金额（元）', '支出金额', 'amount']),
@@ -43,11 +56,15 @@ class CsvSource {
     try {
       // 在 CSV 解码前统一记录分隔符，由解析器处理引号内的换行及逗号。
       final content = utf8.decode(bytes).replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-      rows = const CsvToListConverter(
-        eol: '\n',
-        shouldParseNumbers: false,
-        allowInvalid: false,
-      ).convert<String>(content);
+      if (_hasUnclosedQuote(content)) {
+        throw const FormatException('引号未闭合');
+      }
+      final parsed = Csv(
+        fieldDelimiter: ',',
+        autoDetect: false,
+        skipEmptyLines: true,
+      ).decode(content);
+      rows = [for (final row in parsed) row.cast<String>()];
     } on FormatException {
       throw const FormatException('请使用 UTF-8 编码，并检查 CSV 的引号和分隔符');
     }
