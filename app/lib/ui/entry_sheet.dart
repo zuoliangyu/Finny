@@ -91,7 +91,7 @@ class _EntrySheetState extends State<EntrySheet> {
     setState(() {
       _classifying = false;
       _suggestion = s;
-      if (_source != ClassSource.manual) {
+      if (_source != ClassSource.manual && _source != ClassSource.confirmed) {
         _categoryId = s.categoryId;
         _source = s.source;
       }
@@ -103,7 +103,7 @@ class _EntrySheetState extends State<EntrySheet> {
       _categoryId = id;
       _source = _suggestion != null && _suggestion!.categoryId == id
           ? _suggestion!.source
-          : ClassSource.manual;
+          : _existing?.origin == EntryOrigin.imported ? ClassSource.confirmed : ClassSource.manual;
     });
   }
 
@@ -191,7 +191,7 @@ class _EntrySheetState extends State<EntrySheet> {
                     width: 76,
                     child: Column(
                       children: [
-                        CategoryBadge(icon: c.icon, color: c.color),
+                        CategoryBadge(name: c.name, icon: c.icon, color: c.color),
                         const SizedBox(height: 4),
                         Text(c.name,
                             style: TextStyle(
@@ -354,7 +354,7 @@ class _EntrySheetState extends State<EntrySheet> {
 
   Widget _categoryRow() {
     final c = state.categoryById(_categoryId);
-    final showTag = {ClassSource.history, ClassSource.keyword, ClassSource.ai}.contains(_source);
+    final showTag = _source.aiChecked || {ClassSource.history, ClassSource.keyword}.contains(_source);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -366,7 +366,7 @@ class _EntrySheetState extends State<EntrySheet> {
               padding: EdgeInsets.only(right: 8),
               child: SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
             ),
-          CategoryBadge(icon: c.icon, color: c.color, size: 24),
+          CategoryBadge(name: c.name, icon: c.icon, color: c.color, size: 24),
           const SizedBox(width: 6),
           Text(c.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           if (showTag) SourceTag(_source.label),

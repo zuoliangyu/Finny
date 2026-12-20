@@ -52,6 +52,9 @@ class Period {
   /// 简短标签，用于图表横轴。
   String get shortLabel => '${start.month}月';
 
+  /// 选择往期时，自定义周期也显示年份，避免跨年后重名。
+  String get historyLabel => startDay == 1 ? label : '${start.year}年$label';
+
   @override
   bool operator ==(Object other) =>
       other is Period && other.start == start && other.startDay == startDay;

@@ -5,6 +5,7 @@ import 'package:finny/core/classifier.dart';
 import 'package:finny/data/database.dart';
 import 'package:finny/data/models.dart';
 import 'package:finny/data/repository.dart';
+import 'package:finny/services/ai_client.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/state/app_state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,7 +100,8 @@ void main() {
       state = AppState(
         repo: repo,
         settingsStore: MemorySettingsStore(
-          const AppSettings(aiBaseUrl: 'https://x', aiModel: 'm', aiKey: 'k'),
+          const AppSettings(activeAiId: 'legacy',
+          aiProfiles: [AiConfig(baseUrl: 'https://x', model: 'm', apiKey: 'k')]),
         ),
         clock: () => now,
         aiCall: (config, note, names) async {

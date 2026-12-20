@@ -97,9 +97,25 @@ class FCard extends StatelessWidget {
       );
 }
 
-/// 分类色块：浅色底 + 深色字。
+/// 名称和原始单字都匹配才显示内置图标，保留自定义文字和 emoji。
+const categorySymbols = <String, ({String letter, IconData glyph})>{
+  '餐饮': (letter: '餐', glyph: Icons.restaurant_rounded),
+  '交通': (letter: '交', glyph: Icons.directions_car_rounded),
+  '购物': (letter: '购', glyph: Icons.shopping_bag_rounded),
+  '日用': (letter: '日', glyph: Icons.shopping_basket_rounded),
+  '娱乐': (letter: '娱', glyph: Icons.sports_esports_rounded),
+  '居住': (letter: '住', glyph: Icons.home_rounded),
+  '通讯': (letter: '讯', glyph: Icons.phone_in_talk_rounded),
+  '医疗': (letter: '医', glyph: Icons.medical_services_rounded),
+  '宠物': (letter: '宠', glyph: Icons.pets_rounded),
+  '学习': (letter: '学', glyph: Icons.school_rounded),
+  '人情': (letter: '情', glyph: Icons.redeem_rounded),
+  '其他': (letter: '其', glyph: Icons.widgets_rounded),
+};
+
 class CategoryBadge extends StatelessWidget {
-  const CategoryBadge({super.key, required this.icon, required this.color, this.size = 38});
+  const CategoryBadge({super.key, required this.name, required this.icon, required this.color, this.size = 38});
+  final String name;
   final String icon;
   final int color;
   final double size;
@@ -107,6 +123,7 @@ class CategoryBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Color(color);
+    final symbol = categorySymbols[name];
     return Container(
       width: size,
       height: size,
@@ -115,10 +132,9 @@ class CategoryBadge extends StatelessWidget {
         color: c.withValues(alpha: 0.13),
         borderRadius: BorderRadius.circular(size * 0.32),
       ),
-      child: Text(
-        icon,
-        style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w600, color: c),
-      ),
+      child: symbol != null && symbol.letter == icon
+          ? Icon(symbol.glyph, color: c, size: size * 0.60)
+          : Text(icon, style: TextStyle(fontSize: size * 0.48, height: 1.1, color: c)),
     );
   }
 }
@@ -131,7 +147,7 @@ class SourceTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (bg, fg) = switch (label) {
-      'AI' => (FinnyColors.violetSoft, FinnyColors.violet),
+      'AI' || 'AI 已审' => (FinnyColors.violetSoft, FinnyColors.violet),
       '历史' => (FinnyColors.greenSoft, FinnyColors.green),
       '规则' => (FinnyColors.orangeSoft, FinnyColors.orangeText),
       _ => (FinnyColors.slateSoft, FinnyColors.slate),

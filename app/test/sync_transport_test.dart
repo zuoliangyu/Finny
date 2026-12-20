@@ -44,6 +44,19 @@ Matcher _failure(String message) =>
     throwsA(isA<SyncTransportException>().having((e) => e.message, '错误提示', contains(message)));
 
 void main() {
+  test('开发版 WebDAV 使用独立子目录', () async {
+    final client = WebDavTransport(
+      endpoint: 'https://example.invalid/dav/', username: 'demo', password: 'test',
+      passphrase: 'mock-only-encryption-passphrase', development: true,
+      client: MockClient((r) async {
+        expect(r.url.path, '/dav/Finny-Dev/');
+        return _listing(['/dav/Finny-Dev/', '/dav/Finny/$_a']);
+      }),
+    );
+    addTearDown(client.close);
+    expect(await client.list(), isEmpty);
+  });
+
   test('两台设备各写自己的加密文件，口令错误、换名和篡改均拒绝读取', () async {
     final requests = <http.Request>[];
     final stored = <String, String>{};

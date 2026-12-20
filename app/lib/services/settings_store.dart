@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/period.dart';
+import 'ai_client.dart';
 
 class AppSettings {
   const AppSettings({
@@ -12,9 +13,8 @@ class AppSettings {
     this.alertAt80 = true,
     this.alertDailyOver = true,
     this.rollover = false,
-    this.aiBaseUrl = '',
-    this.aiModel = '',
-    this.aiKey = '',
+    this.aiProfiles = const [],
+    this.activeAiId = '',
     this.aiOnlyWhenLocalMisses = true,
   });
 
@@ -22,22 +22,39 @@ class AppSettings {
   final bool alertAt80;
   final bool alertDailyOver;
   final bool rollover;
-  final String aiBaseUrl;
-  final String aiModel;
-  final String aiKey;
+  final List<AiConfig> aiProfiles;
+  final String activeAiId;
   final bool aiOnlyWhenLocalMisses;
 
-  bool get aiConfigured =>
-      aiBaseUrl.trim().isNotEmpty && aiModel.trim().isNotEmpty && aiKey.trim().isNotEmpty;
+  AiConfig? get activeAi => aiProfiles.where((c) => c.id == activeAiId).firstOrNull;
+  bool get aiConfigured => activeAi?.isComplete == true;
+
+  AppSettings saveProfile(AiConfig profile) {
+    final updated = [...aiProfiles];
+    final index = updated.indexWhere((c) => c.id == profile.id);
+    if (index < 0) {
+      updated.add(profile);
+    } else {
+      updated[index] = profile;
+    }
+    return copyWith(
+      aiProfiles: List.unmodifiable(updated),
+      activeAiId: aiProfiles.isEmpty ? profile.id : activeAiId,
+    );
+  }
+
+  AppSettings removeProfile(String id) => copyWith(
+    aiProfiles: aiProfiles.where((c) => c.id != id).toList(growable: false),
+    activeAiId: id == activeAiId ? '' : activeAiId,
+  );
 
   AppSettings copyWith({
     int? startDay,
     bool? alertAt80,
     bool? alertDailyOver,
     bool? rollover,
-    String? aiBaseUrl,
-    String? aiModel,
-    String? aiKey,
+    List<AiConfig>? aiProfiles,
+    String? activeAiId,
     bool? aiOnlyWhenLocalMisses,
   }) =>
       AppSettings(
@@ -45,9 +62,8 @@ class AppSettings {
         alertAt80: alertAt80 ?? this.alertAt80,
         alertDailyOver: alertDailyOver ?? this.alertDailyOver,
         rollover: rollover ?? this.rollover,
-        aiBaseUrl: aiBaseUrl ?? this.aiBaseUrl,
-        aiModel: aiModel ?? this.aiModel,
-        aiKey: aiKey ?? this.aiKey,
+        aiProfiles: aiProfiles ?? this.aiProfiles,
+        activeAiId: activeAiId ?? this.activeAiId,
         aiOnlyWhenLocalMisses: aiOnlyWhenLocalMisses ?? this.aiOnlyWhenLocalMisses,
       );
 }
@@ -58,23 +74,25 @@ abstract class SettingsStore {
   Future<void> saveBudget(AppSettings settings);
 }
 
-/// 便携版将非敏感设置存入独立 JSON。密钥始终交给系统安全存储。
+/// 开发版与便携版将非敏感设置存入独立 JSON。密钥始终交给系统安全存储。
 class DeviceSettingsStore implements SettingsStore {
-  DeviceSettingsStore({this.portableFile});
+  DeviceSettingsStore({this.settingsFile});
 
-  final File? portableFile;
+  final File? settingsFile;
   static const _secure = FlutterSecureStorage();
-  static const _keyApiKey = 'ai_api_key';
+  static const _legacyKey = 'ai_api_key';
+  static const _profilesKey = 'ai_profiles_v1';
+  bool _vaultUnavailable = false;
 
-  Future<Map<String, dynamic>> _readPortable(File file) async {
+  Future<Map<String, dynamic>> _readFile(File file) async {
     if (!await file.exists()) return {};
     final content = jsonDecode(await file.readAsString());
     if (content is! Map<String, dynamic>) throw const FormatException('无效的设置文件');
     return content;
   }
 
-  Future<void> _writePortable(File file, AppSettings s, {required bool budgetOnly}) async {
-    final previous = budgetOnly ? await _readPortable(file) : const <String, dynamic>{};
+  Future<void> _writeFile(File file, AppSettings s, {required bool budgetOnly}) async {
+    final previous = budgetOnly || _vaultUnavailable ? await _readFile(file) : const <String, dynamic>{};
     final values = {
       ...previous,
       'start_day': s.startDay,
@@ -82,8 +100,6 @@ class DeviceSettingsStore implements SettingsStore {
       'alert_daily': s.alertDailyOver,
       'rollover': s.rollover,
       if (!budgetOnly) ...{
-        'ai_base_url': s.aiBaseUrl.trim(),
-        'ai_model': s.aiModel.trim(),
         'ai_only_fallback': s.aiOnlyWhenLocalMisses,
       },
     };
@@ -94,36 +110,59 @@ class DeviceSettingsStore implements SettingsStore {
 
   @override
   Future<AppSettings> load() async {
-    final file = portableFile;
+    final file = settingsFile;
     final prefs = file == null ? await SharedPreferences.getInstance() : null;
-    final values = file == null ? null : await _readPortable(file);
+    final values = file == null ? null : await _readFile(file);
     T? read<T>(String key) {
       final value = prefs == null ? values![key] : prefs.get(key);
       if (value != null && value is! T) throw FormatException('无效的设置项 $key');
       return value as T?;
     }
-    String key = '';
+    var activeId = '';
+    var profiles = const <AiConfig>[];
     try {
-      key = await _secure.read(key: _keyApiKey) ?? '';
+      final raw = await _secure.read(key: _profilesKey);
+      if (raw != null) {
+        final stored = jsonDecode(raw) as Map;
+        activeId = stored['active'] as String;
+        profiles = (stored['profiles'] as List).map((p) => AiConfig(
+          id: p['id'] as String, name: p['name'] as String, presetId: p['preset'] as String,
+          baseUrl: p['url'] as String, model: p['model'] as String, apiKey: p['key'] as String,
+          scanConcurrency: p['scanConcurrency'] is int ? p['scanConcurrency'] as int : null,
+          scanBatchSize: p['scanBatchSize'] is int ? p['scanBatchSize'] as int : null,
+          scanTimeoutSeconds: p['scanTimeoutSeconds'] is int ? p['scanTimeoutSeconds'] as int : null,
+        )).toList(growable: false);
+      } else {
+        // 首次读取旧版单配置，不在启动时改写用户的密钥库。
+        final url = read<String>('ai_base_url') ?? '';
+        final model = read<String>('ai_model') ?? '';
+        final key = await _secure.read(key: _legacyKey) ?? '';
+        if (url.isNotEmpty || model.isNotEmpty || key.isNotEmpty) {
+          final old = AiConfig(baseUrl: url, model: model, apiKey: key);
+          profiles = [old];
+          activeId = old.id;
+        }
+      }
+      _vaultUnavailable = false;
     } catch (_) {
-      key = '';
+      // 不让一次读取失败导致下次保存预算时清空原有配置。
+      _vaultUnavailable = true;
     }
     return AppSettings(
       startDay: Period.clampStartDay(read<int>('start_day') ?? 1),
       alertAt80: read<bool>('alert_80') ?? true,
       alertDailyOver: read<bool>('alert_daily') ?? true,
       rollover: read<bool>('rollover') ?? false,
-      aiBaseUrl: read<String>('ai_base_url') ?? '',
-      aiModel: read<String>('ai_model') ?? '',
-      aiKey: key,
+      aiProfiles: profiles,
+      activeAiId: activeId,
       aiOnlyWhenLocalMisses: read<bool>('ai_only_fallback') ?? true,
     );
   }
 
   @override
   Future<void> saveBudget(AppSettings s) async {
-    final file = portableFile;
-    if (file != null) return _writePortable(file, s, budgetOnly: true);
+    final file = settingsFile;
+    if (file != null) return _writeFile(file, s, budgetOnly: true);
     final p = await SharedPreferences.getInstance();
     if (!await p.setInt('start_day', s.startDay) ||
         !await p.setBool('alert_80', s.alertAt80) ||
@@ -135,20 +174,34 @@ class DeviceSettingsStore implements SettingsStore {
 
   @override
   Future<void> save(AppSettings s) async {
-    final file = portableFile;
+    if (_vaultUnavailable && s.aiProfiles.isNotEmpty) {
+      throw StateError('无法读取已有 AI 配置，请重启后再试');
+    }
+    // 地址、Key 和当前选择一起保存，避免切换时将旧密钥配给新地址。
+    if (!_vaultUnavailable) {
+      await _secure.write(key: _profilesKey, value: jsonEncode({
+        'active': s.activeAiId,
+        'profiles': [
+          for (final c in s.aiProfiles)
+            {'id': c.id, 'name': c.name, 'preset': c.presetId, 'url': c.baseUrl,
+              'model': c.model, 'key': c.apiKey,
+              'scanConcurrency': c.scanConcurrency, 'scanBatchSize': c.scanBatchSize,
+              'scanTimeoutSeconds': c.scanTimeoutSeconds},
+        ],
+      }));
+      await _secure.delete(key: _legacyKey);
+    }
+    final file = settingsFile;
     if (file != null) {
-      await _writePortable(file, s, budgetOnly: false);
+      await _writeFile(file, s, budgetOnly: false);
     } else {
       await saveBudget(s);
       final p = await SharedPreferences.getInstance();
-      await p.setString('ai_base_url', s.aiBaseUrl.trim());
-      await p.setString('ai_model', s.aiModel.trim());
+      if (!_vaultUnavailable) {
+        await p.remove('ai_base_url');
+        await p.remove('ai_model');
+      }
       await p.setBool('ai_only_fallback', s.aiOnlyWhenLocalMisses);
-    }
-    if (s.aiKey.trim().isEmpty) {
-      await _secure.delete(key: _keyApiKey);
-    } else {
-      await _secure.write(key: _keyApiKey, value: s.aiKey.trim());
     }
   }
 }

@@ -1,3 +1,4 @@
+import '../core/budget_calc.dart';
 import '../data/database.dart';
 import 'settings_store.dart';
 
@@ -37,7 +38,6 @@ const _columns = <String, Map<String, Type>>{
 
 const _invalid = FormatException('同步记录不完整或格式不正确');
 final _badId = RegExp(r'[\s\x00-\x1f\x7f]');
-final _periodKey = RegExp(r'^\d{4}-(0[1-9]|1[0-2])$');
 
 String _id(dynamic value) {
   if (value is! String || value.isEmpty || _badId.hasMatch(value)) throw _invalid;
@@ -65,7 +65,7 @@ void _validate(String kind, String id, _Row value) {
     case 'p':
       if (id != 'budget' || value['startDay'] < 1 || value['startDay'] > 28) throw _invalid;
     case 'b':
-      if (!_periodKey.hasMatch(id) || id != value['period_key'] || value['amount'] < 0) throw _invalid;
+      if (!BudgetSchedule.isValidKey(id) || id != value['period_key'] || value['amount'] < 0) throw _invalid;
     case 'c':
       if (value['name'].trim().isEmpty || !const {0, 1}.contains(value['is_fallback'])) throw _invalid;
     case 's':

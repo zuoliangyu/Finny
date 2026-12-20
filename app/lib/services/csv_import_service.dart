@@ -7,6 +7,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart' show DatabaseExecutor;
 import '../data/models.dart';
 import '../state/app_state.dart';
 import 'backup_service.dart';
+import 'bill_xlsx.dart';
 
 enum CsvColumn {
   time('时间', ['时间', '交易时间', '日期', '交易日期', '日期时间', 'time', 'date', 'datetime']),
@@ -23,10 +24,19 @@ enum CsvColumn {
 }
 
 class CsvSource {
-  CsvSource._(this.headers, this._records, this._hash);
+  CsvSource._(this.headers, this._records, this._hash, [this._sheet]);
   final List<String> headers;
   final List<List<String>> _records;
   final String _hash;
+  final BillSheet? _sheet;
+
+  bool get isKapi => _sheet?.isFinny == false;
+  bool get isFinny => _sheet?.isFinny == true;
+
+  static CsvSource fromXlsx(List<int> bytes) {
+    final sheet = BillSheet.parse(bytes);
+    return CsvSource._(BillSheet.headers, sheet.rows, sha256.convert(bytes).toString(), sheet);
+  }
 
   static CsvSource parse(List<int> bytes) {
     final List<List<String>> rows;
@@ -80,7 +90,7 @@ class CsvSource {
       if (known != null && columns[key] != known) {
         throw FormatException('请保留文件中的${key.label}列');
       }
-      if (columns[key] == null && !confirmedCnyExpenses) {
+      if (columns[key] == null && !confirmedCnyExpenses && !(_sheet != null && key == CsvColumn.currency)) {
         throw const FormatException('缺少类型或币种列，请确认文件仅含人民币支出');
       }
     }
@@ -111,17 +121,26 @@ class CsvPreview {
   final skipped = <({int row, String reason})>[];
   final skipCounts = <String, int>{};
   final categories = <String, int>{};
+  final _confirmed = <String>{};
+  void selectCategory(String name, int id) {
+    categories[name] = id;
+    _confirmed.add(name);
+  }
   Iterable<CsvEntry> get selected => entries.where((e) => e.selected);
   int get total => selected.fold(0, (sum, item) => sum + item.cents);
 }
 
-typedef CsvBatch = ({String id, int removable, int modified});
+typedef CsvBatch = ({String id, int removable, int modified, DateTime first, DateTime last});
 
 class CsvImportService {
   CsvImportService(this.state, {BackupService? backup}) : _backup = backup ?? BackupService(state);
 
   final AppState state;
   final BackupService _backup;
+
+  static const _kapiCategories = {
+    '休闲娱乐': '娱乐', '医疗健康': '医疗', '住房': '居住', '学习办公': '学习', '其他支出': '其他',
+  };
 
   static final _date = RegExp(r'^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$');
   static final _amount = RegExp(r'^[¥￥]?(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})(?:\.\d{1,2})?$');
@@ -157,7 +176,8 @@ class CsvImportService {
   }) async {
     final columns = mapping ?? source.mapping;
     source.validate(columns, confirmedCnyExpenses);
-    final preview = CsvPreview._('csv:${source._hash}:');
+    final prefix = source.isFinny ? 'finny' : source.isKapi ? 'kapi' : 'csv';
+    final preview = CsvPreview._('$prefix:${source._hash}:');
     final byName = {for (final c in state.categories) c.name: c.id};
     final fallback = state.categories.firstWhere((c) => c.isFallback).id;
     final ids = <String>{};
@@ -180,7 +200,7 @@ class CsvImportService {
     }
     for (final (index, row) in source._records.indexed) {
       // 文件序号从表头 1 开始，以 CSV 记录为单位，换行备注不会改变行号。
-      final line = index + 2;
+      final line = source._sheet?.lineNumbers[index] ?? index + 2;
       final syncId = '${preview._prefix}$line';
       void skip(String reason) {
         preview.skipped.add((row: line, reason: reason));
@@ -193,6 +213,11 @@ class CsvImportService {
       }
       if (ids.contains(syncId)) {
         skip('同一文件的该行已导入');
+        continue;
+      }
+      final excluded = source._sheet?.excluded[line];
+      if (excluded != null) {
+        skip(excluded);
         continue;
       }
       String read(CsvColumn field) => columns[field] == null ? '' : row[columns[field]!].trim();
@@ -212,7 +237,7 @@ class CsvImportService {
       }
       final amount = _readAmount(read(CsvColumn.amount));
       if (amount == null || amount <= 0) {
-        skip('金额无效');
+        skip(amount == 0 ? '零元支出' : '金额无效');
         continue;
       }
       final time = _readDate(read(CsvColumn.time));
@@ -223,7 +248,8 @@ class CsvImportService {
       final parent = read(CsvColumn.category);
       final sub = read(CsvColumn.subcategory);
       final sourceName = [parent, sub].where((s) => s.isNotEmpty).join(' / ');
-      preview.categories[sourceName] = byName[sub] ?? byName[parent] ?? fallback;
+      final mapped = source.isKapi ? byName[_kapiCategories[parent]] : null;
+      preview.categories[sourceName] = byName[sub] ?? byName[parent] ?? mapped ?? fallback;
       final note = read(CsvColumn.note);
       final k = key(time.millisecondsSinceEpoch, amount, note);
       final first = seen.add(k);
@@ -270,7 +296,8 @@ class CsvImportService {
           'occurred_at': e.time.millisecondsSinceEpoch,
           'created_at': now.millisecondsSinceEpoch,
           'origin': EntryOrigin.imported.name,
-          'class_source': ClassSource.manual.name,
+          'class_source': (preview._confirmed.contains(e.sourceCategory)
+              ? ClassSource.confirmed : ClassSource.manual).name,
           'sync_id': e.syncId,
           'import_batch': batchId,
         });
@@ -284,14 +311,21 @@ class CsvImportService {
 
   Future<CsvBatch?> latest() async {
     final rows = await state.repo.db.rawQuery('''
-      SELECT import_batch, COUNT(*) AS n, SUM(import_modified) AS modified
+      SELECT import_batch, COUNT(*) AS n, SUM(import_modified) AS modified,
+             MIN(occurred_at) AS first_time, MAX(occurred_at) AS last_time
       FROM transactions WHERE import_batch <> '' AND origin = 'imported'
       GROUP BY import_batch ORDER BY import_batch DESC LIMIT 1
     ''');
     if (rows.isEmpty) return null;
     final row = rows.single;
     final modified = row['modified'] as int;
-    return (id: row['import_batch'] as String, removable: (row['n'] as int) - modified, modified: modified);
+    return (
+      id: row['import_batch'] as String,
+      removable: (row['n'] as int) - modified,
+      modified: modified,
+      first: DateTime.fromMillisecondsSinceEpoch(row['first_time'] as int),
+      last: DateTime.fromMillisecondsSinceEpoch(row['last_time'] as int),
+    );
   }
 
   Future<int> undo(CsvBatch latest) async {

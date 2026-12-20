@@ -87,7 +87,9 @@ class _TrendsPageState extends State<TrendsPage> {
           Wrap(spacing: 12, runSpacing: 4, children: [
             _legend(FinnyColors.green, thisName),
             _legend(FinnyColors.prev, prevName),
-            if (d.budget != null) _legend(FinnyColors.orange, '预算节奏', dashed: true),
+            if ((d.budget ?? 0) > 0) _legend(FinnyColors.orange, '预算节奏', dashed: true),
+            if ((d.budget ?? 0) < 0)
+              Text('可用预算 ¥${formatYuan(d.budget!)}', style: const TextStyle(fontSize: 12, color: FinnyColors.red)),
             if (d.projected != null) _legend(FinnyColors.green.withValues(alpha: 0.6), '按当前速度', dashed: true),
           ]),
           const SizedBox(height: 8),
@@ -129,7 +131,7 @@ class _TrendsPageState extends State<TrendsPage> {
             Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
             const Spacer(),
             if (budget != null)
-              Text('虚线为${d.mode == TrendMode.month ? '每月' : '每周'}预算 ¥${formatYuan(budget, decimals: false)}',
+              Text(d.mode == TrendMode.month ? '虚线为各月可用预算' : '虚线为每周预算 ¥${formatYuan(budget, decimals: false)}',
                   style: const TextStyle(fontSize: 12, color: FinnyColors.ink3)),
           ]),
           const SizedBox(height: 8),
@@ -196,7 +198,7 @@ class _TrendsPageState extends State<TrendsPage> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(children: [
-        CategoryBadge(icon: c.icon, color: c.color, size: 28),
+        CategoryBadge(name: c.name, icon: c.icon, color: c.color, size: 28),
         const SizedBox(width: 10),
         SizedBox(width: 40, child: Text(c.name, style: const TextStyle(fontSize: 13),
             maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -379,7 +381,7 @@ class _CumulativePainter extends CustomPainter {
       _text(canvas, label, Offset(g.x(i), size.height - 8), align: TextAlign.center);
     });
 
-    if (d.budget != null) {
+    if ((d.budget ?? 0) > 0) {
       final p = Paint()
         ..color = FinnyColors.orange
         ..strokeWidth = 1.6;
@@ -474,20 +476,28 @@ class _HistoryPainter extends CustomPainter {
     if (bars.isEmpty) return;
     const left = 24.0, right = 24.0, top = 22.0, bottom = 22.0;
     final peak = bars.fold<int>(0, (m, b) => math.max(m, math.max(b.total, b.budget ?? 0)));
-    final maxY = niceCeil((peak * 1.1).round());
+    final minY = bars.fold<int>(0, (m, b) => math.min(m, b.budget ?? 0));
+    final maxY = peak == 0 && minY < 0 ? 0 : niceCeil((peak * 1.1).round());
     final step = bars.length == 1 ? 0.0 : (size.width - left - right) / (bars.length - 1);
     double x(int i) => left + i * step;
-    double y(int v) => top + (size.height - top - bottom) * (1 - v / maxY);
+    double y(int v) => top + (size.height - top - bottom) * (maxY - v) / (maxY - minY);
 
-    final budget = bars.last.budget;
-    if (budget != null) {
-      _dashedLine(
-          canvas,
-          Offset(0, y(budget)),
-          Offset(size.width, y(budget)),
-          Paint()
-            ..color = FinnyColors.orange
-            ..strokeWidth = 1.4);
+    if (minY < 0) {
+      canvas.drawLine(Offset(0, y(0)), Offset(size.width, y(0)), Paint()..color = FinnyColors.line);
+    }
+
+    final budgetLine = Paint()
+      ..color = FinnyColors.orange
+      ..strokeWidth = 1.4;
+    for (var i = 0; i < bars.length; i++) {
+      final budget = bars[i].budget;
+      if (budget == null) continue;
+      final from = i == 0 ? 0.0 : x(i) - step / 2;
+      while (i + 1 < bars.length && bars[i + 1].budget == budget) {
+        i++;
+      }
+      final to = i == bars.length - 1 ? size.width : x(i) + step / 2;
+      _dashedLine(canvas, Offset(from, y(budget)), Offset(to, y(budget)), budgetLine);
     }
 
     final line = Paint()

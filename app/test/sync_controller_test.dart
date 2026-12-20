@@ -11,6 +11,7 @@ import 'package:finny/data/subscription_model.dart';
 import 'package:finny/data/subscription_repository.dart';
 import 'package:finny/services/backup_service.dart';
 import 'package:finny/services/csv_import_service.dart';
+import 'package:finny/services/ai_client.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/services/sync_config.dart';
 import 'package:finny/services/sync_controller.dart';
@@ -59,7 +60,8 @@ void main() {
       final folder = await Directory('${temp.path}/$device').create();
       final db = await FinnyDatabase.open(databaseFactoryFfi, '${folder.path}/test.db');
       final state = AppState(repo: Repository(db), clock: () => now,
-          settingsStore: MemorySettingsStore(const AppSettings(aiKey: 'test-local-key')));
+          settingsStore: MemorySettingsStore(const AppSettings(activeAiId: 'legacy',
+          aiProfiles: [AiConfig(baseUrl: '', model: '', apiKey: 'test-local-key')])));
       await state.init();
       return state;
     }

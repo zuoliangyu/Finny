@@ -1,9 +1,12 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/money.dart';
 import '../services/csv_import_service.dart';
 import '../state/app_state.dart';
+import 'search_page.dart';
 import 'theme.dart';
 
 class CsvImportPage extends StatefulWidget {
@@ -22,6 +25,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
   String _name = '';
   Map<CsvColumn, int> _mapping = {};
   bool _confirmed = false;
+  bool _onlyDuplicates = false;
   CsvPreview? _preview;
 
   @override
@@ -44,20 +48,63 @@ class _CsvImportPageState extends State<CsvImportPage> {
     }
   }
 
+  Future<void> _saveTemplate() async {
+    final data = await rootBundle.load('assets/finny-import.xlsx');
+    final file = await FilePicker.saveFile(
+      dialogTitle: '保存 Excel 导入模板',
+      fileName: 'Finny-账单导入模板.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      bytes: data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+    if (file != null && mounted) showSnack(context, '模板已保存，填写「Finny 支出」页后即可导入');
+  }
+
+  String _dateRange(DateTime first, DateTime last) {
+    final a = first.toIso8601String().substring(0, 10);
+    final b = last.toIso8601String().substring(0, 10);
+    return a == b ? a : '$a 至 $b';
+  }
+
+  String _entryRange(Iterable<CsvEntry> entries) {
+    var first = entries.first.time;
+    var last = first;
+    for (final e in entries) {
+      if (e.time.isBefore(first)) first = e.time;
+      if (e.time.isAfter(last)) last = e.time;
+    }
+    return _dateRange(first, last);
+  }
+
+  Future<void> _viewRange(CsvBatch batch) async {
+    final a = batch.first, b = batch.last;
+    await Navigator.push(context, MaterialPageRoute<void>(
+      builder: (_) => SearchPage(
+        state: widget.state,
+        range: (start: DateTime(a.year, a.month, a.day), end: DateTime(b.year, b.month, b.day + 1)),
+      ),
+    ));
+    if (mounted) await _run(() async => _latest = await _service.latest());
+  }
+
   Future<void> _pick() async {
     final file = await FilePicker.pickFile(
-      dialogTitle: '选择账单 CSV',
+      dialogTitle: '选择账单文件',
       type: FileType.custom,
-      allowedExtensions: ['csv'],
+      allowedExtensions: ['csv', 'xlsx'],
     );
     if (file == null || !mounted) return;
-    final source = CsvSource.parse(await file.readAsBytes());
+    final bytes = await file.readAsBytes();
+    final source = file.name.toLowerCase().endsWith('.xlsx')
+        ? await compute(CsvSource.fromXlsx, bytes)
+        : CsvSource.parse(bytes);
+    if (!mounted) return;
     _source = source;
     _name = file.name;
     _mapping = source.mapping;
     _confirmed = false;
+    _onlyDuplicates = false;
     _preview = null;
-    if (source.isBeeCount) await _load();
+    if (source.isBeeCount || source.isKapi || source.isFinny) await _load();
   }
 
   Future<void> _load() async {
@@ -68,6 +115,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
     final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: Text(title),
         content: Text(content),
         actions: [
@@ -83,12 +131,14 @@ class _CsvImportPageState extends State<CsvImportPage> {
     final preview = _preview!;
     final count = preview.selected.length;
     final duplicates = preview.selected.where((e) => e.duplicate != CsvDuplicate.none).length;
+    final kapi = _source!.isKapi;
     final confirmed = await _confirm(
       '追加 $count 笔支出？',
-      '合计 ¥${formatYuan(preview.total)}。'
+      '${_entryRange(preview.selected)}\n'
+          '${kapi ? '咔皮账单没有币种列，请确认所选支出均为人民币。\n' : ''}合计 ¥${formatYuan(preview.total)}。'
           '${duplicates > 0 ? '其中 $duplicates 笔疑似重复。' : ''}\n\n'
           '导入前会在本机备份当前账本。仅保留最近一次导入前的备份和撤销记录。',
-      '确认导入',
+      kapi ? '按人民币导入' : '确认导入',
     );
     if (!confirmed) return;
     final added = await _service.append(preview);
@@ -115,6 +165,8 @@ class _CsvImportPageState extends State<CsvImportPage> {
   Widget build(BuildContext context) {
     final source = _source;
     final preview = _preview;
+    final entries = preview?.entries ?? const <CsvEntry>[];
+    final visible = _onlyDuplicates ? entries.where((e) => e.duplicate != CsvDuplicate.none).toList() : entries;
     return PopScope(
       canPop: !_busy,
       child: Scaffold(
@@ -129,12 +181,12 @@ class _CsvImportPageState extends State<CsvImportPage> {
                   Expanded(
                     child: ListView.builder(
                       padding: const EdgeInsets.all(16),
-                      itemCount: 1 + (preview?.entries.length ?? 0) + (preview?.skipped.length ?? 0),
+                      itemCount: 1 + visible.length + (_onlyDuplicates ? 0 : preview?.skipped.length ?? 0),
                       itemBuilder: (context, i) {
                         if (i == 0) return _header(source, preview);
                         final index = i - 1;
-                        if (index < preview!.entries.length) return _entry(preview, preview.entries[index]);
-                        final skipped = preview.skipped[index - preview.entries.length];
+                        if (index < visible.length) return _entry(preview!, visible[index]);
+                        final skipped = preview!.skipped[index - visible.length];
                         return ListTile(
                           dense: true,
                           leading: const Icon(Icons.block, color: FinnyColors.ink3, size: 18),
@@ -170,16 +222,36 @@ class _CsvImportPageState extends State<CsvImportPage> {
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: ListTile(
           leading: const Icon(Icons.file_upload_outlined),
-          title: Text(source == null ? '选择 CSV 文件' : _name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: source == null ? null : Text(source.isBeeCount ? 'BeeCount · 更换文件' : '通用 CSV · 更换文件'),
+          title: Text(source == null ? '选择 CSV 或 XLSX 文件' : _name, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: source == null ? null : Text(source.isFinny ? 'Finny 支出模板' :
+              source.isKapi ? '咔皮记账 · 收支账单' : source.isBeeCount ? 'BeeCount · 更换文件' : '通用 CSV · 更换文件'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _run(_pick),
         ),
       ),
       if (source == null) ...[
+        FCard(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: ListTile(
+            leading: const Icon(Icons.download_outlined, color: FinnyColors.green),
+            title: const Text('下载 Excel 导入模板'),
+            subtitle: const Text('只需填写日期和人民币金额，内附示例'),
+            onTap: () => _run(_saveTemplate),
+          ),
+        ),
+        if (_latest case final last?)
+          FCard(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: ListTile(
+              title: Text('最近导入 ${last.removable + last.modified} 笔'),
+              subtitle: Text(_dateRange(last.first, last.last)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _viewRange(last),
+            ),
+          ),
         const Text(
-          '支持 BeeCount 导出的账单和带表头的 UTF-8 CSV。只导入人民币支出，不读取附件，不调用 AI。\n\n'
-          '日期示例 2026-12-19 12:30。金额须为正数，最多两位小数。导入前可核对每笔记录和分类。',
+          '支持 Finny 模板、咔皮记账原始 XLSX、BeeCount 和通用 UTF-8 CSV。仅导入人民币支出，不调用 AI。\n\n'
+          '账单按消费日期显示。点击「最近导入」查看该时段的全部记录，或在首页切换月份。',
           style: TextStyle(color: FinnyColors.ink2, height: 1.6),
         ),
         if (_latest != null && _latest!.removable > 0)
@@ -217,6 +289,18 @@ class _CsvImportPageState extends State<CsvImportPage> {
         ),
         FilledButton(onPressed: () => _run(_load), child: const Text('预览账单')),
       ] else ...[
+        if (preview.entries.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text('支出日期  ${_entryRange(preview.entries)}',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+        if (source.isKapi)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 12),
+            child: Text('仅预览「收支账单」中的正额支出，按人民币计算。请核对币种、分类和疑似重复项。',
+                style: TextStyle(color: FinnyColors.ink2)),
+          ),
         if (preview.categories.isNotEmpty)
           FCard(
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -227,15 +311,18 @@ class _CsvImportPageState extends State<CsvImportPage> {
                 for (final entry in preview.categories.entries)
                   _dropdown(entry.key.isEmpty ? '无分类' : entry.key, entry.value, {
                     for (final c in widget.state.categories) c.id: c.name,
-                  }, (id) => setState(() => preview.categories[entry.key] = id)),
+                  }, (id) => setState(() => preview.selectCategory(entry.key, id))),
               ],
             ),
           ),
         Row(
           children: [
             Expanded(child: Text('可选 ${preview.entries.length} 笔 · 跳过 ${preview.skipped.length} 笔')),
-            if (!source.isBeeCount)
-              TextButton(onPressed: () => setState(() => _preview = null), child: const Text('调整列')),
+            if (!source.isBeeCount && !source.isKapi && !source.isFinny)
+              TextButton(onPressed: () => setState(() {
+                _preview = null;
+                _onlyDuplicates = false;
+              }), child: const Text('调整列')),
           ],
         ),
         if (preview.skipped.isNotEmpty)
@@ -243,11 +330,19 @@ class _CsvImportPageState extends State<CsvImportPage> {
             preview.skipCounts.entries.map((e) => '${e.key} ${e.value} 笔').join(' · '),
             style: const TextStyle(fontSize: 13, color: FinnyColors.ink2),
           ),
-        if (preview.entries.any((e) => e.duplicate != CsvDuplicate.none))
+        if (preview.entries.any((e) => e.duplicate != CsvDuplicate.none)) ...[
           const Text(
             '同一分钟、金额和备注相同的记录可能重复。账本已有的默认不选，文件内重复的默认保留。',
             style: TextStyle(fontSize: 13, color: FinnyColors.orangeText),
           ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _onlyDuplicates,
+            title: const Text('仅看疑似重复项'),
+            subtitle: const Text('只筛选显示，底部合计仍包含全部已勾选记录'),
+            onChanged: (v) => setState(() => _onlyDuplicates = v == true),
+          ),
+        ],
       ],
     ],
   );

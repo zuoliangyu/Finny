@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../services/sync_config.dart';
@@ -167,12 +168,13 @@ class _SyncPageState extends State<SyncPage> {
         ),
         if (_custom) ...[
           _field(_endpoint, 'HTTPS 目录地址'),
-          const Text('Finny 会在此目录下创建 Finny 文件夹。', style: _hint),
+          if (kReleaseMode) const Text('Finny 会在此目录下创建 Finny 文件夹。', style: _hint),
         ] else
           const Padding(
             padding: EdgeInsets.only(top: 12),
             child: Text('登录坚果云官网，在「账户信息 → 安全选项 → 第三方应用管理」中为 Finny 添加应用密码。', style: _hint),
           ),
+        if (!kReleaseMode) const Text('开发版使用独立的 Finny-Dev 云端目录。', style: _hint),
         _field(_username, _custom ? 'WebDAV 账号' : '坚果云账号'),
         _field(_password, '应用密码', secret: true),
         _field(_passphrase, '同步加密口令（至少 12 个字符）', secret: true),

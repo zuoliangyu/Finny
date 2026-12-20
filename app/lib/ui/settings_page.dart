@@ -1,11 +1,13 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
-import '../services/ai_client.dart';
 import '../services/settings_store.dart';
 import '../state/app_state.dart';
+import 'ai_profiles_card.dart';
+import 'ai_scan_page.dart';
 import 'backup_page.dart';
 import 'budget_page.dart';
 import 'csv_import_page.dart';
@@ -22,77 +24,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late final TextEditingController _base;
-  late final TextEditingController _key;
-  late final TextEditingController _model;
-  bool _showKey = false;
-  bool _testing = false;
-  String? _testResult;
-  bool _testOk = false;
-
   AppState get state => widget.state;
-
-  @override
-  void initState() {
-    super.initState();
-    final s = state.settings;
-    _base = TextEditingController(text: s.aiBaseUrl);
-    _key = TextEditingController(text: s.aiKey);
-    _model = TextEditingController(text: s.aiModel);
-  }
-
-  @override
-  void dispose() {
-    _base.dispose();
-    _key.dispose();
-    _model.dispose();
-    super.dispose();
-  }
-
-  AiConfig get _config => AiConfig(baseUrl: _base.text, apiKey: _key.text, model: _model.text);
-
-  Future<void> _saveAi() async {
-    try {
-      await state.updateSettings(state.settings.copyWith(
-        aiBaseUrl: _base.text.trim(),
-        aiKey: _key.text.trim(),
-        aiModel: _model.text.trim(),
-      ));
-      if (mounted) showSnack(context, 'AI 设置已保存');
-    } catch (e) {
-      if (mounted) showSnack(context, '保存失败：$e');
-    }
-  }
-
-  Future<void> _test() async {
-    if (!_config.isComplete) {
-      setState(() {
-        _testOk = false;
-        _testResult = '请先填写接口地址、API Key 和模型名';
-      });
-      return;
-    }
-    setState(() {
-      _testing = true;
-      _testResult = null;
-    });
-    try {
-      final text = await state.testAi(_config);
-      if (!mounted) return;
-      setState(() {
-        _testOk = true;
-        _testResult = text;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _testOk = false;
-        _testResult = e.toString();
-      });
-    } finally {
-      if (mounted) setState(() => _testing = false);
-    }
-  }
 
   void _open(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -128,78 +60,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
                     child: SelectableText(
-                      '${store.portableFile == null ? '安装版' : '便携版'} · 数据目录\n'
+                      '${!kReleaseMode ? '开发版' : store.settingsFile == null ? '安装版' : '便携版'} · 数据目录\n'
                       '${File(state.repo.db.path).parent.path}',
                       style: const TextStyle(fontSize: 12, color: FinnyColors.ink2),
                     ),
                   ),
-                _groupTitle('AI 接口（任意兼容 OpenAI 的接口）'),
-                FCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _label('接口地址（Base URL）'),
-                      TextField(controller: _base, decoration: const InputDecoration(hintText: 'https://api.deepseek.com/v1')),
-                      const SizedBox(height: 12),
-                      _label('API Key'),
-                      TextField(
-                        controller: _key,
-                        obscureText: !_showKey,
-                        decoration: InputDecoration(
-                          hintText: 'sk-...',
-                          suffixIcon: IconButton(
-                            icon: Icon(_showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
-                            onPressed: () => setState(() => _showKey = !_showKey),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _label('模型名'),
-                      TextField(controller: _model, decoration: const InputDecoration(hintText: 'deepseek-chat')),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: _testing ? null : _test,
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: FinnyColors.green,
-                                side: const BorderSide(color: FinnyColors.green),
-                                minimumSize: const Size.fromHeight(42),
-                              ),
-                              child: Text(_testing ? '测试中…' : '测试连接'),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: FilledButton(
-                              onPressed: _saveAi,
-                              style: FilledButton.styleFrom(
-                                backgroundColor: FinnyColors.green,
-                                minimumSize: const Size.fromHeight(42),
-                              ),
-                              child: const Text('保存'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (_testResult != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 10),
-                          child: Text(
-                            '${_testOk ? '✓ ' : '✗ '}$_testResult',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12.5, color: _testOk ? FinnyColors.green : FinnyColors.red),
-                          ),
-                        ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Key 保存在本机系统密钥库。调用 AI 时，消费描述和分类名会发送到你指定的接口，请避免在备注中填写敏感信息。',
-                        style: TextStyle(fontSize: 12, color: FinnyColors.ink3, height: 1.5),
-                      ),
-                    ],
-                  ),
-                ),
+                AiProfilesCard(state: state),
                 FCard(
                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
                   child: Row(
@@ -224,6 +90,17 @@ class _SettingsPageState extends State<SettingsPage> {
                     ],
                   ),
                 ),
+                if (s.aiConfigured)
+                  FCard(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    child: ListTile(
+                      leading: const Icon(Icons.auto_awesome_outlined, color: FinnyColors.violet),
+                      title: const Text('AI 全量扫描'),
+                      subtitle: Text('使用 ${s.activeAi!.label}，先预览再确认'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => _open(AiScanPage(state: state)),
+                    ),
+                  ),
                 Row(
                   children: [
                     Expanded(child: _groupTitle('分类')),
@@ -242,7 +119,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         SizedBox(
                           width: 72,
                           child: Column(children: [
-                            CategoryBadge(icon: c.icon, color: c.color),
+                            CategoryBadge(name: c.name, icon: c.icon, color: c.color),
                             const SizedBox(height: 5),
                             Text(c.name, style: const TextStyle(fontSize: 12, color: FinnyColors.ink2)),
                           ]),
@@ -295,7 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           Expanded(child: Text(m.key, style: const TextStyle(fontSize: 14), overflow: TextOverflow.ellipsis)),
           const Text(' → ', style: TextStyle(color: FinnyColors.ink3)),
-          CategoryBadge(icon: c.icon, color: c.color, size: 22),
+          CategoryBadge(name: c.name, icon: c.icon, color: c.color, size: 22),
           const SizedBox(width: 6),
           Text(c.name, style: const TextStyle(fontSize: 14)),
           const SizedBox(width: 8),
@@ -322,13 +199,9 @@ class _SettingsPageState extends State<SettingsPage> {
         child: Text(text, style: const TextStyle(fontSize: 13, color: FinnyColors.ink3)),
       );
 
-  Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: Text(text, style: const TextStyle(fontSize: 13, color: FinnyColors.ink2)),
-      );
 }
 
-/// 分类列表：编辑名称、图标字、颜色和关键词。
+/// 分类列表：编辑名称、图标、颜色和关键词。
 class CategoryManagePage extends StatelessWidget {
   const CategoryManagePage({super.key, required this.state});
   final AppState state;
@@ -357,7 +230,7 @@ class CategoryManagePage extends StatelessWidget {
                     onTap: () => _edit(context, c),
                     child: Row(
                       children: [
-                        CategoryBadge(icon: c.icon, color: c.color),
+                        CategoryBadge(name: c.name, icon: c.icon, color: c.color),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -421,7 +294,8 @@ class _CategoryDialogState extends State<_CategoryDialog> {
     super.initState();
     final c = widget.category;
     _name = TextEditingController(text: c?.name ?? '');
-    _icon = TextEditingController(text: c?.icon ?? '');
+    final automatic = c == null || categorySymbols[c.name]?.letter == c.icon;
+    _icon = TextEditingController(text: automatic ? '' : c.icon);
     _keywords = TextEditingController(text: c?.keywords.join('、') ?? '');
     _color = c?.color ?? categoryPalette.first;
   }
@@ -432,6 +306,13 @@ class _CategoryDialogState extends State<_CategoryDialog> {
     _icon.dispose();
     _keywords.dispose();
     super.dispose();
+  }
+
+  String get _iconValue {
+    final custom = _icon.text.trim();
+    if (custom.isNotEmpty) return custom.characters.first;
+    final name = _name.text.trim();
+    return categorySymbols[name]?.letter ?? (name.isEmpty ? '' : name.characters.first);
   }
 
   Future<void> _save() async {
@@ -445,11 +326,10 @@ class _CategoryDialogState extends State<_CategoryDialog> {
       setState(() => _error = '已有同名分类');
       return;
     }
-    final icon = _icon.text.trim().isEmpty ? name.characters.first : _icon.text.trim().characters.first;
     await widget.state.saveCategory(
       id: widget.category?.id,
       name: name,
-      icon: icon,
+      icon: _iconValue,
       color: _color,
       keywords: Category.splitKeywords(_keywords.text),
     );
@@ -484,6 +364,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
     final c = widget.category;
     return AlertDialog(
       title: Text(c == null ? '新建分类' : '编辑分类'),
+      scrollable: true,
       content: SizedBox(
         width: 380,
         child: Column(
@@ -492,20 +373,29 @@ class _CategoryDialogState extends State<_CategoryDialog> {
           children: [
             Row(
               children: [
-                Expanded(
-                  flex: 3,
-                  child: TextField(controller: _name, decoration: const InputDecoration(labelText: '名称')),
-                ),
+                CategoryBadge(name: _name.text.trim(), icon: _iconValue, color: _color),
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
+                    controller: _name,
+                    decoration: const InputDecoration(labelText: '名称'),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 76,
+                  child: TextField(
                     controller: _icon,
-                    decoration: const InputDecoration(labelText: '图标字'),
+                    maxLength: 1,
+                    decoration: const InputDecoration(labelText: '图标', hintText: '自动', counterText: ''),
                     onChanged: (_) => setState(() {}),
                   ),
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            const Text('可输入一个 emoji 或单字，留空自动匹配。', style: TextStyle(fontSize: 12, color: FinnyColors.ink2)),
             const SizedBox(height: 14),
             Wrap(
               spacing: 8,

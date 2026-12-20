@@ -17,6 +17,8 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.finny.finny"
+        manifestPlaceholders["finnyLabel"] = "Finny"
+        manifestPlaceholders["finnyIcon"] = "@mipmap/ic_launcher"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -30,6 +32,11 @@ android {
     }
 
     buildTypes {
+        matching { it.name == "debug" || it.name == "profile" }.configureEach {
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["finnyLabel"] = "Finny Dev"
+            manifestPlaceholders["finnyIcon"] = "@drawable/ic_launcher_dev"
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

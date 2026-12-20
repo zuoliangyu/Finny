@@ -105,7 +105,7 @@ class SyncConflict {
   late final String local, remote;
   String get title => switch (key[0]) {
     'c' => '分类变更',
-    'b' => '${key.substring(2)} 预算',
+    'b' => '${key.split(':').last} 预算',
     's' => '订阅变更',
     'p' => '预算设置',
     _ => key.startsWith('t:charge:') ? '同一期订阅扣款' : '账单变更',

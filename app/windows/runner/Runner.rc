@@ -52,7 +52,11 @@ END
 
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
+#ifdef FINNY_DEV
+IDI_APP_ICON            ICON                    "resources\\app_icon_dev.ico"
+#else
 IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
+#endif
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -90,12 +94,17 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.finny" "\0"
+#ifdef FINNY_DEV
+            VALUE "FileDescription", "Finny Dev" "\0"
+            VALUE "ProductName", "finny-dev" "\0"
+#else
             VALUE "FileDescription", "finny" "\0"
+            VALUE "ProductName", "finny" "\0"
+#endif
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "finny" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.finny. All rights reserved." "\0"
             VALUE "OriginalFilename", "finny.exe" "\0"
-            VALUE "ProductName", "finny" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

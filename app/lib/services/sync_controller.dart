@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show ChangeNotifier, mapEquals;
+import 'package:flutter/foundation.dart' show ChangeNotifier, kReleaseMode, mapEquals;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../core/money.dart';
@@ -66,6 +66,7 @@ class SyncController extends ChangeNotifier {
       _backup = backup ?? BackupService(_state);
 
   static SyncTransport _open(SyncConfig c) => WebDavTransport(
+    development: !kReleaseMode,
     endpoint: c.endpoint, username: c.username, password: c.password, passphrase: c.passphrase,
   );
 

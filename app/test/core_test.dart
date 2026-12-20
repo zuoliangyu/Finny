@@ -157,9 +157,11 @@ void main() {
       expect(s.todayAllowance, isNull);
     });
 
-    test('结余顺延只加正数', () {
+    test('结余与超支按正负值全额顺延', () {
       expect(BudgetCalculator.carryOver(previousBudget: 300000, previousSpent: 284620), 15380);
-      expect(BudgetCalculator.carryOver(previousBudget: 300000, previousSpent: 321240), 0);
+      expect(BudgetCalculator.carryOver(previousBudget: 300000, previousSpent: 321240), -21240);
+      expect(BudgetCalculator.carryOver(previousBudget: -21240, previousSpent: 100), -21340);
+      expect(BudgetCalculator.carryOver(previousBudget: 0, previousSpent: 100), -100);
       expect(BudgetCalculator.carryOver(previousBudget: null, previousSpent: 100), 0);
     });
   });
@@ -249,11 +251,13 @@ void main() {
       expect(AiClassifierClient.parseChoice('我觉得是餐饮', names), isNull);
     });
 
-    test('接口地址补全', () {
+    test('兼容旧接口地址，优先 Messages，保留原 Chat 兜底', () {
       const a = AiConfig(baseUrl: 'https://api.deepseek.com/v1/', apiKey: 'k', model: 'm');
-      expect(a.endpoint.toString(), 'https://api.deepseek.com/v1/chat/completions');
+      expect(a.endpoint.toString(), 'https://api.deepseek.com/anthropic/v1/messages');
+      expect(a.endpointFor(AiProtocol.chat).toString(), 'https://api.deepseek.com/v1/chat/completions');
       const b = AiConfig(baseUrl: 'https://x.cn/v1/chat/completions', apiKey: 'k', model: 'm');
-      expect(b.endpoint.toString(), 'https://x.cn/v1/chat/completions');
+      expect(b.endpoint.toString(), 'https://x.cn/v1/messages');
+      expect(b.endpointFor(AiProtocol.chat).toString(), b.baseUrl);
     });
   });
 }

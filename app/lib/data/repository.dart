@@ -1,8 +1,15 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../core/budget_calc.dart';
 import '../core/classifier.dart';
 import '../core/money.dart';
+import '../core/period.dart';
 import 'models.dart';
+
+typedef SpendingTotals = ({
+  int cents, int count, int subscriptionCents, int subscriptionCount,
+  Map<String, ({int cents, int count})> categories,
+});
 
 /// 所有数据库读写集中在这里，界面层不直接写 SQL。
 class Repository {
@@ -181,6 +188,29 @@ class Repository {
     return rows.first['s'] as int;
   }
 
+  /// 问答只读取分类汇总，逐笔备注、日期和账单标识不进入结果。
+  Future<SpendingTotals> spendingTotals(DateTime start, DateTime end) async {
+    final rows = await db.rawQuery('''
+      SELECT c.name, COUNT(*) AS n, SUM(t.amount) AS cents,
+             SUM(CASE WHEN t.origin = 'subscription' THEN t.amount ELSE 0 END) AS paid,
+             SUM(CASE WHEN t.origin = 'subscription' THEN 1 ELSE 0 END) AS charges
+      FROM transactions t JOIN categories c ON c.id = t.category_id
+      WHERE t.occurred_at >= ? AND t.occurred_at < ?
+      GROUP BY c.id ORDER BY cents DESC, c.id
+    ''', [start.millisecondsSinceEpoch, end.millisecondsSinceEpoch]);
+    final categories = <String, ({int cents, int count})>{};
+    var cents = 0, count = 0, paid = 0, charges = 0;
+    for (final row in rows) {
+      final part = (cents: row['cents'] as int, count: row['n'] as int);
+      categories[row['name'] as String] = part;
+      cents += part.cents;
+      count += part.count;
+      paid += row['paid'] as int;
+      charges += row['charges'] as int;
+    }
+    return (cents: cents, count: count, subscriptionCents: paid, subscriptionCount: charges, categories: categories);
+  }
+
   Future<Map<int, int>> categoryTotals(DateTime start, DateTime end) async {
     final rows = await db.rawQuery(
       'SELECT category_id, SUM(amount) AS s FROM transactions '
@@ -226,22 +256,41 @@ class Repository {
 
   // ---------- 预算 ----------
 
-  /// 某周期适用的预算：生效周期不晚于它的最近一次设置。
-  Future<int?> budgetFor(String periodKey) async {
-    final rows = await db.query(
-      'budget_changes',
-      where: 'period_key <= ?',
-      whereArgs: [periodKey],
-      orderBy: 'period_key DESC',
-      limit: 1,
-    );
-    return rows.isEmpty ? null : rows.first['amount'] as int;
+  Future<BudgetSchedule> budgetSchedule() async => BudgetSchedule(await db.query('budget_changes'));
+
+  Future<int?> budgetFor(String periodKey) async => (await budgetSchedule()).baseFor(periodKey);
+
+  /// 使用同一份事务内快照检查旧预算，避免批量补录时覆盖已设置或沿用的预算。
+  Future<int> setPastBudgets(Period first, Period last, int amount, {required bool onlyMissing}) async {
+    if (first.startDay != last.startDay || first.start.isAfter(last.start) ||
+        (!onlyMissing && first != last) || amount < 0) {
+      throw ArgumentError('往月预算区间或金额无效');
+    }
+    return db.transaction((txn) async {
+      final schedule = BudgetSchedule(await txn.query('budget_changes'));
+      final batch = txn.batch();
+      var count = 0;
+      for (var period = first; !period.start.isAfter(last.start); period = period.next) {
+        final old = schedule.baseFor(period.key);
+        if (old == amount || (onlyMissing && old != null)) continue;
+        batch.insert('budget_changes', {
+          'period_key': '${BudgetSchedule.singlePrefix}${period.key}',
+          'amount': amount,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+        count++;
+      }
+      if (count > 0) await batch.commit(noResult: true);
+      return count;
+    });
   }
 
   /// 从 [periodKey] 开始生效，之后的旧设置作废，之前的周期不受影响。
   Future<void> setBudget(String periodKey, int amount) async {
     await db.transaction((txn) async {
-      await txn.delete('budget_changes', where: 'period_key > ?', whereArgs: [periodKey]);
+      await txn.delete('budget_changes',
+          // 调整起始日可能让原来的上期变成本期，此时新保存的预算优先。
+          where: '(period_key > ? AND period_key NOT LIKE ?) OR period_key = ?',
+          whereArgs: [periodKey, '${BudgetSchedule.singlePrefix}%', '${BudgetSchedule.singlePrefix}$periodKey']);
       await txn.insert('budget_changes', {'period_key': periodKey, 'amount': amount},
           conflictAlgorithm: ConflictAlgorithm.replace);
     });

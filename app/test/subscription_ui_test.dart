@@ -10,6 +10,8 @@ import 'package:finny/data/subscription_repository.dart';
 import 'package:finny/main.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/subscription_deck.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -47,6 +49,71 @@ void main() {
     state.dispose();
     await state.repo.db.close();
   });
+
+  testWidgets('桌面首页已扣款订阅并排显示两张竖卡，点击可编辑，明细不变', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1140, 760);
+    addTearDown(tester.view.reset);
+    for (final sub in state.subscriptions.toList()) {
+      if (sub.currency == 'CNY') {
+        await tester.runAsync(() => state.settleSubscription(sub));
+      } else {
+        await tester.runAsync(() => state.saveSubscription(
+            SubscriptionDraft.fromSubscription(sub)..status = SubStatus.paused));
+      }
+    }
+    expect(state.pendingCharges, isEmpty);
+    await tester.pumpWidget(FinnyApp(state: state));
+    await tester.pumpAndSettle();
+    final deck = find.byType(SubscriptionDeck);
+    Finder card(Subscription sub) => find.byKey(ValueKey('home-sub-${sub.id}'));
+    final active = state.subscriptions.where((s) => s.isActive).toList();
+    final first = card(active[0]);
+    final second = card(active[1]);
+    final rect = tester.getRect(first);
+    final neighbor = tester.getRect(second);
+    expect(tester.getTopLeft(deck).dy, greaterThan(tester.getBottomLeft(find.byType(TextField)).dy));
+    expect(rect.height, greaterThan(rect.width));
+    expect(neighbor.top, rect.top);
+    expect(neighbor.left, greaterThan(rect.right));
+    expect(neighbor.size, rect.size);
+    expect(find.byTooltip('下一页'), findsNothing);
+    expect(find.text('音乐'), findsNWidgets(2));
+    expect(find.text('视频'), findsNWidgets(2));
+    expect(find.text('云盘'), findsNothing);
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+    expect(find.text('编辑订阅'), findsOneWidget);
+    expect(find.widgetWithText(TextField, active[1].name), findsOneWidget);
+    Navigator.pop(tester.element(find.byType(Dialog)));
+    await tester.pumpAndSettle();
+    expect(state.txns, hasLength(2));
+    expect(state.status!.spent, 6800);
+    expect(tester.takeException(), isNull);
+  }, skip: !Platform.isWindows);
+
+  testWidgets('桌面三项订阅按双列翻页，单独的末张不拉宽', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 960);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(FinnyApp(state: state));
+    await tester.pumpAndSettle();
+    final deck = find.byType(SubscriptionDeck);
+    Finder label(String text) => find.descendant(of: deck, matching: find.text(text));
+    final width = tester.getSize(find.byKey(ValueKey('home-sub-${state.subscriptions.first.id}'))).width;
+    expect(label('1 / 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(label('2 / 2'), findsOneWidget);
+    expect(label('云盘'), findsOneWidget);
+    expect(tester.getSize(find.byKey(ValueKey('home-sub-${state.subscriptions.last.id}'))).width, width);
+    await tester.drag(label('云盘'), const Offset(260, 0), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(label('1 / 2'), findsOneWidget);
+    expect(label('音乐'), findsOneWidget);
+    expect(label('视频'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, skip: !Platform.isWindows);
 
   testWidgets('Windows 订阅页共用预算，支持筛选、日历与窄窗切换', (tester) async {
     tester.view.devicePixelRatio = 1;

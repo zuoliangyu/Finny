@@ -30,16 +30,17 @@ const _badListing = SyncTransportException('无法识别 WebDAV 目录，请核�
 const _conflict = SyncTransportException('云端文件已变化，请重新同步');
 final _filename = RegExp(r'^[0-9a-f]{32}\.json$');
 
-/// 只访问用户指定父目录下的 Finny/。目录查询不会创建或修改远端文件。
+/// 开发与正式账本使用不同的网盘子目录。目录查询不会创建或修改远端文件。
 class WebDavTransport implements SyncTransport {
   WebDavTransport({
     required String endpoint,
     required String username,
     required String password,
     required String passphrase,
+    bool development = false,
     http.Client? client,
     this.timeout = const Duration(seconds: 30),
-  }) : _folder = _directory(endpoint),
+  }) : _folder = _directory(endpoint, development),
        _passphrase = passphrase {
     if (username.trim().isEmpty || username.contains(':') || password.trim().isEmpty) {
       throw const SyncTransportException('请填写有效的 WebDAV 账号和应用密码');
@@ -61,7 +62,7 @@ class WebDavTransport implements SyncTransport {
   final _tags = <String, String?>{};
   _FileKey? _key;
 
-  static Uri _directory(String endpoint) {
+  static Uri _directory(String endpoint, bool development) {
     const invalid = SyncTransportException('请输入 HTTPS WebDAV 父目录地址，不要包含账号、密码或查询参数');
     try {
       final raw = endpoint.trim();
@@ -80,7 +81,7 @@ class WebDavTransport implements SyncTransport {
       final path = uri.pathSegments.toList();
       if (path.isNotEmpty && path.last.isEmpty) path.removeLast();
       if (path.any((p) => p.contains('/') || p.contains('\\'))) throw invalid;
-      return uri.replace(pathSegments: [...path, 'Finny', '']);
+      return uri.replace(pathSegments: [...path, development ? 'Finny-Dev' : 'Finny', '']);
     } catch (_) {
       throw invalid;
     }

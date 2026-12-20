@@ -165,13 +165,7 @@ class SubscriptionListPage extends StatelessWidget {
 
   Future<void> _edit(BuildContext context, Subscription? s) async {
     if (isWideWindows(context)) {
-      await showDialog<void>(
-        context: context,
-        builder: (context) => Dialog(
-          backgroundColor: FinnyColors.card,
-          child: SizedBox(width: 480, child: SubscriptionSheet(state: state, existing: s)),
-        ),
-      );
+      await SubscriptionSheet.showDesktop(context, state, s);
       return;
     }
     await showModalBottomSheet<void>(
@@ -191,6 +185,15 @@ class SubscriptionSheet extends StatefulWidget {
   const SubscriptionSheet({super.key, required this.state, this.existing});
   final AppState state;
   final Subscription? existing;
+
+  static Future<void> showDesktop(BuildContext context, AppState state, Subscription? sub) =>
+      showDialog<void>(
+        context: context,
+        builder: (_) => Dialog(
+          backgroundColor: FinnyColors.card,
+          child: SizedBox(width: 480, child: SubscriptionSheet(state: state, existing: sub)),
+        ),
+      );
 
   @override
   State<SubscriptionSheet> createState() => _SubscriptionSheetState();

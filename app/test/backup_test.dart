@@ -8,6 +8,7 @@ import 'package:finny/data/database.dart';
 import 'package:finny/data/models.dart';
 import 'package:finny/data/repository.dart';
 import 'package:finny/services/backup_service.dart';
+import 'package:finny/services/ai_client.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/state/app_state.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,7 +29,8 @@ void main() {
       repo: Repository(db),
       clock: () => now,
       settingsStore: MemorySettingsStore(
-        const AppSettings(startDay: 8, rollover: true, aiKey: 'excluded-key', aiBaseUrl: 'excluded-endpoint'),
+        const AppSettings(startDay: 8, rollover: true, activeAiId: 'legacy',
+          aiProfiles: [AiConfig(baseUrl: 'excluded-endpoint', model: '', apiKey: 'excluded-key')]),
       ),
     );
     await state.init();
@@ -61,6 +63,8 @@ void main() {
   });
 
   test('恢复五张表和预算偏好，保留本机 AI 配置及覆盖前账本', () async {
+    final last = state.currentPeriod.previous;
+    await state.setPastBudgets(last, last, 12500, onlyMissing: false);
     final bytes = await service.export();
     expect(utf8.decode(bytes), isNot(contains('excluded-')));
     final preview = await service.preview(bytes);
@@ -68,7 +72,8 @@ void main() {
     expect(preview.first, now);
     expect(preview.last, now);
     expect(preview.subscriptions, 1);
-    await state.updateSettings(const AppSettings(aiKey: 'local', aiBaseUrl: 'local-endpoint'));
+    await state.updateSettings(const AppSettings(activeAiId: 'legacy',
+          aiProfiles: [AiConfig(baseUrl: 'local-endpoint', model: '', apiKey: 'local')]));
     await state.deleteTxn(state.txns.single.id);
     await db.delete('learned');
     await db.delete('subscriptions');
@@ -76,8 +81,8 @@ void main() {
     await db.update('categories', {'name': '已修改'}, where: 'id = ?', whereArgs: [state.categories.first.id]);
 
     await service.restore(preview);
-    expect(state.settings.aiKey, 'local');
-    expect(state.settings.aiBaseUrl, 'local-endpoint');
+    expect(state.settings.activeAi!.apiKey, 'local');
+    expect(state.settings.activeAi!.baseUrl, 'local-endpoint');
     expect(state.settings.startDay, 8);
     expect(state.settings.rollover, isTrue);
     expect(state.txns.single.amount, 1234);
@@ -85,6 +90,8 @@ void main() {
     expect(state.categories.first.name, '餐饮');
     expect(state.subscriptions.single.name, '会员');
     expect(state.baseBudget, 30000);
+    expect(await state.repo.budgetFor(last.key), 12500);
+    expect(state.status!.budget, 42500);
 
     final previous = await service.preview(await service.previous.readAsBytes());
     expect(previous.count, 0);

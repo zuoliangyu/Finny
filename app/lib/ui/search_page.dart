@@ -152,8 +152,12 @@ class _SearchPageState extends State<SearchPage> {
                     final date = t.time;
                     final hm = '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
                     return ListTile(
-                      leading: CategoryBadge(icon: c.icon, color: c.color),
-                      title: Text(t.note.isEmpty ? c.name : t.note, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      leading: CategoryBadge(name: c.name, icon: c.icon, color: c.color),
+                      title: Row(children: [
+                        Flexible(child: Text(t.note.isEmpty ? c.name : t.note,
+                            maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        if (t.classSource.aiChecked) SourceTag(t.classSource.label),
+                      ]),
                       subtitle: Text('${date.year}/${date.month}/${date.day} $hm · ${c.name}'),
                       trailing: Text('−¥${formatYuan(t.amount)}', style: numStyle),
                       onTap: () => _edit(t),

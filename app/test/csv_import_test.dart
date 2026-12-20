@@ -4,6 +4,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:finny/data/database.dart';
 import 'package:finny/data/models.dart';
 import 'package:finny/data/repository.dart';
@@ -11,6 +12,7 @@ import 'package:finny/services/backup_service.dart';
 import 'package:finny/services/csv_import_service.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -19,7 +21,37 @@ const _generic = '时间,类型,金额,币种,备注,分类\n';
 
 CsvSource _file(String content) => CsvSource.parse(utf8.encode(content));
 
+// 模拟原始导出中的共享字符串、稀疏列和错误的 A1 范围，不依赖用户账单。
+List<int> _kapi({String sheet = '收支账单'}) {
+  final headers = '日期,时间,类型,金额,一级分类,二级分类,标签,账户,计入收支,计入预算,所属账本,备注,分摊明细'.split(',');
+  final header = [
+    for (final (i, value) in headers.indexed)
+      '<c r="${String.fromCharCode(65 + i)}1" t="inlineStr"><is><t>$value</t></is></c>',
+  ].join();
+  String row(int n, {String type = '支出', String amount = '12.30', String budget = '是', String split = ''}) =>
+      '<row r="$n"><c r="A$n" t="s"><v>0</v></c><c r="B$n" t="s"><v>1</v></c>'
+      '<c r="C$n" t="inlineStr"><is><t>$type</t></is></c><c r="D$n"><v>$amount</v></c>'
+      '<c r="E$n" t="s"><v>2</v></c><c r="I$n" t="s"><v>3</v></c>'
+      '<c r="J$n" t="inlineStr"><is><t>$budget</t></is></c><c r="L$n" t="s"><v>4</v></c>'
+      '<c r="M$n" t="inlineStr"><is><t>$split</t></is></c></row>';
+  final zip = Archive()
+    ..add(ArchiveFile.string('xl/workbook.xml',
+        '<workbook xmlns:r="urn:rel"><sheets><sheet name="内部转账" r:id="rId1"/>'
+        '<sheet name="$sheet" r:id="rId4"/></sheets></workbook>'))
+    ..add(ArchiveFile.string('xl/_rels/workbook.xml.rels',
+        '<Relationships><Relationship Id="rId4" Target="/xl/worksheets/sheet2.xml"/></Relationships>'))
+    ..add(ArchiveFile.string('xl/sharedStrings.xml',
+        '<sst><si><t>2026-06-02</t></si><si><t>08:05:48</t></si><si><t>休闲娱乐</t></si>'
+        '<si><t>是</t></si><si><t>示例 &amp; 备注</t></si></sst>'))
+    ..add(ArchiveFile.string('xl/worksheets/sheet2.xml',
+        '<worksheet><dimension ref="A1"/><sheetData><row r="1">$header</row>'
+        '${row(2)}${row(4)}${row(5, type: '收入')}${row(6, amount: '0')}'
+        '${row(7, budget: '否')}${row(8, split: '分摊')}</sheetData></worksheet>'));
+  return ZipEncoder().encodeBytes(zip);
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
   late Database db;
   late AppState state;
@@ -45,6 +77,68 @@ void main() {
     state.dispose();
     await db.close();
     await dir.delete(recursive: true);
+  });
+
+  test('内置模板不导入说明页示例，空表提示从第二行填写', () async {
+    final data = await rootBundle.load('assets/finny-import.xlsx');
+    expect(
+      () => CsvSource.fromXlsx(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes)),
+      throwsA(isA<FormatException>().having((e) => e.message, '提示', contains('第 2 行'))),
+    );
+  });
+
+  test('Finny 模板识别 Excel 日期与文本日期，最近导入按消费日显示范围', () async {
+    final book = Archive()
+      ..add(ArchiveFile.string('xl/workbook.xml',
+          '<workbook xmlns:r="urn:rel"><sheets><sheet name="Finny 支出" r:id="r1"/></sheets></workbook>'))
+      ..add(ArchiveFile.string('xl/_rels/workbook.xml.rels',
+          '<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>'))
+      ..add(ArchiveFile.string('xl/worksheets/sheet1.xml',
+          '<worksheet><sheetData><row r="1"><c r="A1" t="str"><v>日期时间</v></c>'
+          '<c r="B1" t="str"><v>金额（元）</v></c><c r="C1" t="str"><v>分类</v></c>'
+          '<c r="D1" t="str"><v>备注</v></c></row>'
+          '<row r="2"><c r="A2"><v>46023.5</v></c><c r="B2"><v>10.50</v></c></row>'
+          '<row r="3"><c r="A3" t="str"><v>2025-12-18</v></c><c r="B3"><v>3</v></c>'
+          '<c r="C3" t="str"><v>交通</v></c><c r="D3" t="str"><v>公交</v></c></row>'
+          '<row r="4"><c r="A4"/></row><row r="5"><c r="A5" t="d"><v>2025-12-31T23:58:00.000Z</v></c>'
+          '<c r="B5"><v>1</v></c></row></sheetData></worksheet>'));
+    final source = CsvSource.fromXlsx(ZipEncoder().encodeBytes(book));
+    expect(source.isFinny, isTrue);
+    final p = await service.preview(source);
+    expect(p.total, 1450);
+    expect(p.skipped, isEmpty);
+    expect(p.entries[1].note, '公交');
+    expect(p.entries.last.time, DateTime(2025, 12, 31, 23, 58));
+    expect(await service.append(p), 3);
+    final batch = (await service.latest())!;
+    expect(batch.first, DateTime(2025, 12, 18));
+    expect(batch.last, DateTime(2026, 1, 1, 12));
+    expect((await service.preview(source)).entries, isEmpty);
+  });
+
+  test('咔皮 XLSX 合并日期时间、保留行号、筛选支出，确认前不写库', () async {
+    final source = CsvSource.fromXlsx(_kapi());
+    final preview = await service.preview(source);
+    expect(source.isKapi, isTrue);
+    expect(preview.entries.map((e) => e.row), [2, 4]);
+    expect(preview.entries.first.time, DateTime(2026, 6, 2, 8, 5, 48));
+    expect(preview.entries.first.note, '示例 & 备注');
+    expect(preview.entries.last.duplicate, CsvDuplicate.inFile);
+    expect(preview.total, 2460);
+    expect(preview.skipped.map((e) => e.row), [5, 6, 7, 8]);
+    expect(state.categoryById(preview.categories['休闲娱乐']!).name, '娱乐');
+    expect(await db.query('transactions'), isEmpty);
+    preview.entries.last.selected = false;
+    expect(await service.append(preview), 1);
+    expect((await db.query('transactions')).single['amount'], 1230);
+    expect((await service.preview(source)).entries.single.row, 4);
+    expect(await service.append(preview), 0);
+    expect(await service.undo((await service.latest())!), 1);
+  });
+
+  test('不将其他 XLSX 或损坏文件当作咔皮账单', () {
+    expect(() => CsvSource.fromXlsx(_kapi(sheet: '其他表')), throwsFormatException);
+    expect(() => CsvSource.fromXlsx([1, 2, 3]), throwsFormatException);
   });
 
   test('BeeCount 的 BOM、12 列、引号内换行、前后空格与二级分类', () async {

@@ -3,12 +3,16 @@ enum ClassSource {
   history('历史'),
   keyword('关键词'),
   ai('AI'),
+  aiKept('AI 已审'),
+  confirmed('手动'),
   manual('手动'),
   fallback('默认'),
   rule('规则');
 
   const ClassSource(this.label);
   final String label;
+
+  bool get aiChecked => this == ClassSource.ai || this == ClassSource.aiKept;
 
   static ClassSource parse(String? name) => ClassSource.values.firstWhere(
         (e) => e.name == name,

@@ -9,6 +9,7 @@ import '../data/repository.dart';
 import '../data/subscription_model.dart';
 import '../data/subscription_repository.dart';
 import '../services/ai_client.dart';
+import '../services/ai_scan.dart';
 import '../services/settings_store.dart';
 import '../services/sync_controller.dart';
 
@@ -96,7 +97,7 @@ class AppState extends ChangeNotifier {
     DateTime Function()? clock,
     Future<AiChoice?> Function(AiConfig config, String note, List<String> names)? aiCall,
   })  : clock = clock ?? DateTime.now,
-        _aiCall = aiCall ?? _defaultAiCall,
+        _overrideAiCall = aiCall,
         _subRepo = subscriptionRepo ?? SubscriptionRepository(repo.db);
 
   final Repository repo;
@@ -110,7 +111,7 @@ class AppState extends ChangeNotifier {
     super.dispose();
   }
   final DateTime Function() clock;
-  final Future<AiChoice?> Function(AiConfig config, String note, List<String> names) _aiCall;
+  final Future<AiChoice?> Function(AiConfig config, String note, List<String> names)? _overrideAiCall;
 
   AppSettings settings = const AppSettings();
   List<Category> categories = const [];
@@ -186,24 +187,35 @@ class AppState extends ChangeNotifier {
     );
   }
 
-  /// 本期可用预算：设置的金额 + （开启顺延时）上期结余。
-  Future<int?> effectiveBudget(Period period) async {
-    final base = await repo.budgetFor(period.key);
-    if (period == selectedPeriod) baseBudget = base;
-    if (base == null) {
-      if (period == selectedPeriod) carry = 0;
-      return null;
+  /// 连续有预算的往期按基础预算之和减去总支出，只需一次区间查询。
+  Future<int> _carryInto(Period period, BudgetSchedule budgets) async {
+    final earliest = budgets.earliest;
+    if (!settings.rollover || earliest == null || budgets.baseFor(period.key) == null) return 0;
+    var first = period;
+    var total = 0;
+    while (first.key.compareTo(earliest) > 0) {
+      final previous = first.previous;
+      final base = budgets.baseFor(previous.key);
+      if (base == null) break;
+      total += base;
+      first = previous;
     }
-    var extra = 0;
-    if (settings.rollover) {
-      final prev = period.previous;
-      extra = BudgetCalculator.carryOver(
-        previousBudget: await repo.budgetFor(prev.key),
-        previousSpent: await repo.totalBetween(prev.start, prev.end),
-      );
+    if (first == period) return 0;
+    return BudgetCalculator.carryOver(
+      previousBudget: total,
+      previousSpent: await repo.totalBetween(first.start, period.start),
+    );
+  }
+
+  Future<int?> effectiveBudget(Period period, {BudgetSchedule? schedule}) async {
+    final budgets = schedule ?? await repo.budgetSchedule();
+    final base = budgets.baseFor(period.key);
+    final extra = await _carryInto(period, budgets);
+    if (period == selectedPeriod) {
+      baseBudget = base;
+      carry = extra;
     }
-    if (period == selectedPeriod) carry = extra;
-    return base + extra;
+    return base == null ? null : base + extra;
   }
 
   Future<void> selectPeriod(Period period) async {
@@ -211,18 +223,19 @@ class AppState extends ChangeNotifier {
     await reload();
   }
 
-  /// 可切换的周期：从最早一笔账到当前周期，最近的在前。
-  Future<List<Period>> periodOptions() async {
+  /// 从最早的账单或预算开始，包含中间没有消费的月份。
+  Future<List<Period>> periodOptions({BudgetSchedule? schedule}) async {
+    final current = currentPeriod;
     final earliest = await repo.earliestTxnTime();
-    final result = <Period>[];
-    var p = currentPeriod;
-    final stop = earliest == null ? p : Period.containing(earliest, settings.startDay);
-    while (result.length < 36) {
-      result.add(p);
-      if (!p.start.isAfter(stop.start)) break;
-      p = p.previous;
+    final firstBudget = (schedule ?? await repo.budgetSchedule()).earliest;
+    var first = earliest == null ? current : Period.containing(earliest, current.startDay);
+    if (firstBudget != null && firstBudget.compareTo(first.key) < 0) {
+      first = Period.fromKey(firstBudget, current.startDay);
     }
-    return result;
+    return [
+      current,
+      for (var p = current.previous; !p.start.isBefore(first.start); p = p.previous) p,
+    ];
   }
 
   // ---------- 订阅 ----------
@@ -291,23 +304,29 @@ class AppState extends ChangeNotifier {
 
   // ---------- 记账 ----------
 
+  Future<AiScan> prepareAiScan() async {
+    final config = settings.activeAi;
+    if (config == null) throw StateError('请先选用 AI 配置');
+    final override = _overrideAiCall;
+    return AiScan.prepare(repo, config, override == null ? null : (notes, names) async => [
+      for (final note in notes) (await override(config, note, names))?.category,
+    ]);
+  }
+
   Future<CategorySuggestion> suggest(String note, {bool allowAi = true}) async {
     final frequent = await repo.frequentCategoryIds(now: clock());
     final local = LocalClassifier(
       categories: categories,
       learned: {for (final m in learned) m.key: m.categoryId},
     );
-    final config = AiConfig(
-      baseUrl: settings.aiBaseUrl,
-      apiKey: settings.aiKey,
-      model: settings.aiModel,
-    );
+    final config = settings.activeAi;
     final names = categories.map((c) => c.name).toList();
     final pipeline = SuggestionPipeline(
       local: local,
       frequentCategoryIds: frequent,
       aiOnlyWhenLocalMisses: settings.aiOnlyWhenLocalMisses,
-      ai: allowAi && settings.aiConfigured ? (n) => _aiCall(config, n, names) : null,
+      ai: allowAi && config != null && config.isComplete
+          ? (n) => (_overrideAiCall ?? _defaultAiCall)(config, n, names) : null,
     );
     return pipeline.suggest(note);
   }
@@ -359,26 +378,54 @@ class AppState extends ChangeNotifier {
 
   Future<void> updateSettings(AppSettings next) async {
     final startDayChanged = next.startDay != settings.startDay;
+    if (identical(settings.aiProfiles, next.aiProfiles) &&
+        settings.activeAiId == next.activeAiId &&
+        settings.aiOnlyWhenLocalMisses == next.aiOnlyWhenLocalMisses) {
+      await settingsStore.saveBudget(next);
+    } else {
+      await settingsStore.save(next);
+    }
     settings = next;
-    await settingsStore.save(next);
     if (startDayChanged) selectedPeriod = currentPeriod;
     await reload();
   }
 
-  Future<List<({Period period, int spent, int? budget})>> pastPeriods({int count = 6}) async {
-    final result = <({Period period, int spent, int? budget})>[];
-    final earliest = await repo.earliestTxnTime();
-    if (earliest == null) return result;
-    var p = currentPeriod.previous;
-    while (result.length < count && !p.end.isBefore(earliest)) {
-      result.add((
-        period: p,
-        spent: await repo.totalBetween(p.start, p.end),
-        budget: await effectiveBudget(p),
-      ));
-      p = p.previous;
+  Future<int> setPastBudgets(Period first, Period last, int amount, {required bool onlyMissing}) async {
+    final current = currentPeriod;
+    if (first.startDay != current.startDay || !last.start.isBefore(current.start)) {
+      throw ArgumentError('只能设置已经结束的预算周期');
     }
-    return result;
+    final count = await repo.setPastBudgets(first, last, amount, onlyMissing: onlyMissing);
+    await reload();
+    return count;
+  }
+
+  Future<List<BudgetMonth>> pastPeriods({BudgetSchedule? schedule}) async {
+    final budgets = schedule ?? await repo.budgetSchedule();
+    final periods = await periodOptions(schedule: budgets);
+    if (periods.length == 1) return [];
+    final months = await _budgetMonths(periods.last, periods.first, budgets);
+    return months.reversed.toList();
+  }
+
+  /// 从最早显示的月份向后累计，趋势图也要带入图表范围以前的余额。
+  Future<List<BudgetMonth>> _budgetMonths(Period first, Period end, BudgetSchedule budgets) async {
+    var extra = await _carryInto(first, budgets);
+    final daily = await repo.dailyTotals(first.start, end.start);
+    final totals = <Period, int>{};
+    for (final entry in daily.entries) {
+      final period = Period.containing(entry.key, first.startDay);
+      totals[period] = (totals[period] ?? 0) + entry.value;
+    }
+    final months = <BudgetMonth>[];
+    for (var period = first; period.start.isBefore(end.start); period = period.next) {
+      final base = budgets.baseFor(period.key);
+      final spent = totals[period] ?? 0;
+      final budget = base == null ? null : base + extra;
+      months.add((period: period, spent: spent, base: base, budget: budget));
+      extra = settings.rollover ? BudgetCalculator.carryOver(previousBudget: budget, previousSpent: spent) : 0;
+    }
+    return months;
   }
 
   // ---------- 分类 ----------
@@ -416,11 +463,22 @@ class AppState extends ChangeNotifier {
   Future<String> testAi(AiConfig config) async {
     final watch = Stopwatch()..start();
     final names = categories.map((c) => c.name).toList();
-    final choice = await _aiCall(config, '奶茶', names);
+    final client = AiClassifierClient(config);
+    final AiChoice? choice;
+    try {
+      final override = _overrideAiCall;
+      choice = override == null
+          ? await client.classify('奶茶', names)
+          : await override(config, '奶茶', names);
+    } finally {
+      client.close();
+    }
     watch.stop();
+    final protocol = client.lastProtocol ?? config.primary;
+    final route = protocol == AiProtocol.chat ? 'Chat 兜底' : protocol.label;
     final seconds = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
-    if (choice == null) return '接口可用，但回复里没有列表中的分类（$seconds 秒）';
-    return '连接正常，「奶茶 18」→ ${choice.category}（$seconds 秒）';
+    if (choice == null) throw AiException('$route 已连接，但未返回有效分类');
+    return '$route 连接正常，「奶茶」→ ${choice.category}（$seconds 秒）';
   }
 
   static Future<AiChoice?> _defaultAiCall(AiConfig config, String note, List<String> names) async {
@@ -443,7 +501,7 @@ class AppState extends ChangeNotifier {
     final xLabels = <int, String>{};
     final history = <HistoryBar>[];
     final period = currentPeriod;
-    final periodBudget = await effectiveBudget(period);
+    final schedule = await repo.budgetSchedule();
 
     if (mode == TrendMode.month) {
       start = period.start;
@@ -453,23 +511,19 @@ class AppState extends ChangeNotifier {
       title = '本月累计支出';
       final last = today.isBefore(end) ? today : end.subtract(const Duration(days: 1));
       rangeLabel = '${start.month}月${start.day}日 – ${last.month}月${last.day}日';
-      budget = periodBudget;
       final days = period.days;
       for (final i in {0, 9, 19, days - 1}) {
         if (i < days) xLabels[i] = '${period.dayAt(i).day}日';
       }
-      var p = period;
-      final bars = <HistoryBar>[];
-      for (var i = 0; i < 6; i++) {
-        bars.add(HistoryBar(
-          p.shortLabel,
-          await repo.totalBetween(p.start, p.end),
-          await effectiveBudget(p),
-          isCurrent: i == 0,
-        ));
-        p = p.previous;
+      var first = period;
+      for (var i = 1; i < 6; i++) {
+        first = first.previous;
       }
-      history.addAll(bars.reversed);
+      final months = await _budgetMonths(first, period.next, schedule);
+      budget = months.last.budget;
+      for (final m in months) {
+        history.add(HistoryBar(m.period.shortLabel, m.spent, m.budget, isCurrent: m.period == period));
+      }
     } else {
       start = weekStart(now);
       end = start.add(const Duration(days: 7));
@@ -478,6 +532,7 @@ class AppState extends ChangeNotifier {
       title = '本周累计支出';
       rangeLabel = '${start.month}月${start.day}日 – ${end.subtract(const Duration(days: 1)).month}月'
           '${end.subtract(const Duration(days: 1)).day}日';
+      final periodBudget = await effectiveBudget(period, schedule: schedule);
       if (periodBudget != null) budget = (periodBudget * 7 / period.days).round();
       for (var i = 0; i < 7; i++) {
         xLabels[i] = '周${weekdayNames[i]}';

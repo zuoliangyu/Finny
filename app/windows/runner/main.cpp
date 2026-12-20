@@ -27,7 +27,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(32, 24);
   Win32Window::Size size(1160, 740);
-  if (!window.Create(L"Finny", origin, size)) {
+#ifdef FINNY_DEV
+  const wchar_t* title = L"Finny Dev";
+#else
+  const wchar_t* title = L"Finny";
+#endif
+  if (!window.Create(title, origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

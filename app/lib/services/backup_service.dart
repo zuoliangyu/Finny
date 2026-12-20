@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../core/budget_calc.dart';
 import '../data/database.dart';
 import '../data/subscription_model.dart';
 import '../state/app_state.dart';
@@ -153,7 +154,7 @@ class BackupService {
             if (first == null || t.isBefore(first)) first = t;
             if (last == null || t.isAfter(last)) last = t;
           case 'budget_changes':
-            if ((row['amount'] as int) < 0) throw invalid;
+            if (!BudgetSchedule.isValidKey(row['period_key'] as String) || (row['amount'] as int) < 0) throw invalid;
           case 'subscriptions':
             final every = row['cycle_every'] as int;
             if (every < 1 ||

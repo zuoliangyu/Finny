@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,8 +12,10 @@ import '../data/models.dart';
 import '../state/app_state.dart';
 import 'budget_page.dart';
 import 'entry_sheet.dart';
+import 'ledger_composer.dart';
 import 'settings_page.dart';
 import 'search_page.dart';
+import 'subscription_deck.dart';
 import 'subscription_page.dart';
 import 'theme.dart';
 import 'trends_page.dart';
@@ -28,6 +31,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final _input = TextEditingController();
   final _inputFocus = FocusNode();
+  final _composerKey = GlobalKey();
   bool _busy = false;
 
   AppState get state => widget.state;
@@ -96,7 +100,7 @@ class _HomePageState extends State<HomePage> {
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, p),
               child: Text(
-                p.label,
+                p.historyLabel,
                 style: TextStyle(
                   fontWeight: p == state.selectedPeriod ? FontWeight.w700 : FontWeight.w400,
                   color: p == state.selectedPeriod ? FinnyColors.green : FinnyColors.ink,
@@ -111,6 +115,16 @@ class _HomePageState extends State<HomePage> {
 
   void _open(Widget page) {
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  void _openBudget(BudgetStatus status) {
+    if (status.isCurrent) {
+      _open(BudgetPage(state: state));
+    } else {
+      showPastBudgetDialog(context, state, month: (
+        period: status.period, spent: status.spent, base: state.baseBudget, budget: status.budget,
+      ));
+    }
   }
 
   @override
@@ -132,7 +146,7 @@ class _HomePageState extends State<HomePage> {
                       if (status != null)
                         BudgetCard(
                           status: status,
-                          onTap: () => _open(BudgetPage(state: state)),
+                          onTap: () => _openBudget(status),
                         ),
                       if (state.viewingCurrent) _subscriptionSummary(),
                       _recordsHeader(),
@@ -174,7 +188,9 @@ class _HomePageState extends State<HomePage> {
             Row(children: [
               SvgPicture.asset('assets/finny.svg', width: 34, height: 34),
               const SizedBox(width: 10),
-              const Text('Finny', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700)),
+              const Text(kReleaseMode ? 'Finny' : 'Finny Dev',
+                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700,
+                      color: kReleaseMode ? FinnyColors.ink : FinnyColors.orangeText)),
               const SizedBox(width: 18),
               TextButton.icon(
                 onPressed: _pickPeriod,
@@ -205,10 +221,15 @@ class _HomePageState extends State<HomePage> {
                   flex: 4,
                   child: ListView(primary: false, children: [
                     if (status != null)
-                      BudgetCard(status: status, onTap: () => _open(BudgetPage(state: state))),
+                      BudgetCard(status: status, onTap: () => _openBudget(status)),
                     if (state.viewingCurrent) _subscriptionSummary(),
                     const SizedBox(height: 4),
                     _composer(),
+                    if (state.viewingCurrent)
+                      SubscriptionDeck.home(
+                        state: state,
+                        onOpen: (sub) => SubscriptionSheet.showDesktop(context, state, sub),
+                      ),
                   ]),
                 ),
                 const SizedBox(width: 24),
@@ -228,6 +249,8 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(children: [
           SvgPicture.asset('assets/finny.svg', width: 30, height: 30),
+          if (!kReleaseMode)
+            const Text(' DEV', style: TextStyle(color: FinnyColors.orangeText, fontWeight: FontWeight.w700)),
           const SizedBox(width: 6),
           Expanded(
             child: Align(
@@ -361,7 +384,7 @@ class _HomePageState extends State<HomePage> {
   Widget _txnRow(Txn t) {
     final c = state.categoryById(t.categoryId);
     final title = t.note.isEmpty ? c.name : t.note;
-    final showTag = {ClassSource.history, ClassSource.keyword, ClassSource.ai, ClassSource.rule}
+    final showTag = {ClassSource.history, ClassSource.keyword, ClassSource.rule}
         .contains(t.classSource);
     final time = '${t.time.hour.toString().padLeft(2, '0')}:${t.time.minute.toString().padLeft(2, '0')}';
     return InkWell(
@@ -371,7 +394,7 @@ class _HomePageState extends State<HomePage> {
         padding: const EdgeInsets.symmetric(vertical: 9),
         child: Row(
           children: [
-            CategoryBadge(icon: c.icon, color: c.color),
+            CategoryBadge(name: c.name, icon: c.icon, color: c.color),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -385,6 +408,7 @@ class _HomePageState extends State<HomePage> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 15)),
                       ),
+                      if (t.classSource.aiChecked) SourceTag(t.classSource.label),
                       if (t.origin == EntryOrigin.subscription)
                         const SourceTag('订阅')
                       else if (t.origin == EntryOrigin.imported)
@@ -409,56 +433,16 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _composer() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 6, 8, 6),
-      decoration: BoxDecoration(
-        color: FinnyColors.card,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 28, offset: Offset(0, 8))],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _input,
-              focusNode: _inputFocus,
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
-              style: const TextStyle(fontSize: 15),
-              decoration: const InputDecoration(
-                hintText: '记一笔，例如：午饭 35',
-                hintStyle: TextStyle(color: FinnyColors.ink3),
-                filled: false,
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(vertical: 10),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Material(
-            color: FinnyColors.green,
-            borderRadius: BorderRadius.circular(15),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(15),
-              onTap: _submit,
-              child: SizedBox(
-                width: 42,
-                height: 42,
-                child: _busy
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.add, color: Colors.white, size: 26),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _composer() => LedgerComposer(
+    key: _composerKey,
+    state: state,
+    entry: _input,
+    focus: _inputFocus,
+    recording: _busy,
+    onRecord: _submit,
+    onMonth: _pickPeriod,
+    onSettings: () => _open(SettingsPage(state: state)),
+  );
 }
 
 /// 首页预算卡：剩余、今日还可花、进度条和节奏提示。
@@ -501,7 +485,7 @@ class BudgetCard extends StatelessWidget {
   Widget _noBudget(BudgetStatus s) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _label(s.isCurrent ? '本月已花' : '${s.period.label} 共花'),
+          _label(s.isCurrent ? '本月已花' : '${s.period.historyLabel} 共花'),
           _big(s.spent),
           const SizedBox(height: 12),
           Container(
@@ -520,7 +504,7 @@ class BudgetCard extends StatelessWidget {
   Widget _withBudget(BudgetStatus s) {
     final remaining = s.remaining!;
     final over = remaining < 0;
-    final used = s.usedRatio ?? 0;
+    final used = s.usedRatio;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -531,7 +515,8 @@ class BudgetCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _label(over ? '本月已超支' : (s.isCurrent ? '本月预算剩余' : '${s.period.label} 结余')),
+                  _label(s.isCurrent ? (over ? '本月已超支' : '本月预算剩余')
+                      : '${s.period.historyLabel} ${over ? '超支' : '结余'}'),
                   _big(remaining.abs(), color: over ? FinnyColors.red : FinnyColors.ink),
                 ],
               ),
@@ -540,7 +525,7 @@ class BudgetCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 14),
-        _ProgressBar(used: used, time: s.timeRatio, showToday: s.isCurrent),
+        if (used != null) _ProgressBar(used: used, time: s.timeRatio, showToday: s.isCurrent),
         const SizedBox(height: 8),
         DefaultTextStyle(
           style: const TextStyle(fontSize: 13, color: FinnyColors.ink2).merge(numStyle),
@@ -563,7 +548,9 @@ class BudgetCard extends StatelessWidget {
     var fg = FinnyColors.orangeText;
     final quota = s.dailyQuota ?? 0;
     if (s.overBudget) {
-      text = '本月预算已用完，超出 ¥${formatYuan(-s.remaining!)}。';
+      text = s.budget! < 0
+          ? '往月累计超支已超过本月基础预算，仍有 ¥${formatYuan(-s.budget!)} 未抵扣。'
+          : '本月预算已用完，超出 ¥${formatYuan(-s.remaining!)}。';
       bg = const Color(0xFFFBE7E4);
       fg = FinnyColors.red;
     } else if ((s.paceGap ?? 0) > 0.02) {

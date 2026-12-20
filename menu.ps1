@@ -151,8 +151,8 @@ function Invoke-FinnyTask([string]$Platform, [bool]$Develop) {
             if (!$device) { return }
             Initialize-FinnyApkOutput
         }
-        Write-Host '运行后按 r 热重载，R 热重启，q 结束调试。'
-        Invoke-FinnyFlutter run -d $device
+        Write-Host 'Finny Dev 使用独立账本。按 r 热重载，R 热重启，q 结束调试。'
+        Invoke-FinnyFlutter run --debug -d $device
         return
     }
     if ($Platform -in 'Android', 'All') {

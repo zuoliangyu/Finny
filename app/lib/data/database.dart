@@ -51,7 +51,7 @@ class FinnyDatabase {
         hits INTEGER NOT NULL DEFAULT 1,
         updated_at INTEGER NOT NULL
       )''');
-    // 预算按「从哪个周期开始生效」记录，往期保持当时的金额。
+    // 持续生效的月预算和单月补录共用此表，键的格式见 BudgetSchedule。
     batch.execute('''
       CREATE TABLE budget_changes (
         period_key TEXT PRIMARY KEY,
