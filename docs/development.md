@@ -1,0 +1,88 @@
+# 开发说明
+
+[返回 README](../README.md)
+
+## 环境要求
+
+- Flutter 3.50+（`E:\path\flutter` 或系统 PATH 里）
+- Android 需要 Android SDK 和 JDK 17
+- Windows 开发需要 Visual Studio 的「使用 C++ 的桌面开发」工作负载及 x64 运行库。打包另需 NSIS 3，脚本会查找 PATH、NSIS 标准安装目录及本机 Tauri 的 NSIS 缓存。
+
+## 目录结构
+
+```
+Finny/
+├── app/                  # Flutter 项目
+│   ├── lib/
+│   │   ├── main.dart     # 启动入口
+│   │   ├── app.dart      # 应用根组件
+│   │   ├── core/         # 金额解析、自然语言录入、分类流水线、预算与趋势模型
+│   │   ├── data/         # SQLite 数据库、数据模型、Repository
+│   │   ├── services/     # ai/、backup/、import/、sync/ 及本机设置与存储
+│   │   ├── state/        # AppState（ChangeNotifier）
+│   │   └── ui/           # theme/ 与按功能分组的页面（home、entry、budget、trends…）
+│   └── test/             # 与 lib/ 对应的 core、data、services、ui 测试
+├── docs/                 # 使用文档、开发说明与界面原型
+├── rules/                # 识别规则（JSON + 签名）
+├── scripts/menu.ps1      # Windows / Android 开发与构建菜单
+└── README.md
+```
+
+## 开发与构建菜单
+
+在仓库根目录打开 PowerShell，执行 `.\scripts\menu.ps1`。先选 Windows 桌面端或 Android 安卓端，再选开发运行或构建。Windows 构建会同时生成安装版和便携版。主菜单选 3 可依次构建 Android 和 Windows。输入 0 返回上一级或退出。
+
+Android 开发前请启动模拟器，或在手机上开启 USB 调试并授权连接。单台设备自动选中，多台设备按编号选择。调试期间按 `r` 热重载、`R` 热重启、`q` 停止运行并返回菜单。
+
+也可直接使用快捷命令，完成后退出脚本。
+
+| 目标 | 开发运行 | 构建发布版 |
+|---|---|---|
+| Windows | `.\scripts\menu.ps1 -Windows -Run` 或 `.\scripts\menu.ps1 -Run` | `.\scripts\menu.ps1 -Windows` |
+| Android | `.\scripts\menu.ps1 -Android -Run` | `.\scripts\menu.ps1 -Android` |
+| 两端 | 分别启动 | `.\scripts\menu.ps1 -All` |
+
+`scripts/menu.ps1` 优先使用 PATH 中的 Flutter、已设置的 `JAVA_HOME` 和镜像变量。未设置时使用本机默认路径及 Flutter 国内镜像。脚本退出时恢复原工作目录和环境变量。
+
+## 开发隔离
+
+菜单的「开发运行」明确使用 Debug。Debug 和 Profile 均显示为 Finny Dev，使用橙色应用图标。Windows 开发版、安装版和便携版分别保存数据库、普通设置、密钥和本地快照。开发版优先使用独立目录，即使程序旁存在便携标记也不读取便携账本。独立目录不可用时会提示错误，不会回退到安装版。
+
+- Android 开发包名为 `com.finny.finny.dev`，正式包名为 `com.finny.finny`。两个版本可以并存。
+- Dev 的 AI 与同步需要单独配置。开发版使用网盘的 `Finny-Dev/` 子目录，正式版使用 `Finny/`。开发数据不会自动复制到正式版。
+- 新环境默认创建空账本。需要测试数据时可手动用备份初始化 Dev，启动不会自动重新复制。隔离属于应用数据路径隔离，同一 Windows 用户下运行的程序仍具备该用户的文件访问权限。
+- `flutter clean` 会删除项目构建目录。请将日常使用的便携版完整解压到项目之外，避免把唯一的个人账本留在 `app/build` 中。直接运行无便携标记的 Windows Release 程序会打开正式账本。
+
+## 构建产物
+
+### Android
+
+产物在 `app\android\app\build\outputs\flutter-apk\`，按手机 CPU 架构分了三个包：
+
+| 文件 | 适用设备 |
+|------|----------|
+| `app-arm64-v8a-release.apk` | 2019 年以后的绝大多数 Android 手机 |
+| `app-armeabi-v7a-release.apk` | 较旧的 32 位 Android 手机 |
+| `app-x86_64-release.apk` | Android 模拟器 |
+
+多数新手机使用 `arm64-v8a`。当前 Release 使用调试签名，适合本地试用。脚本在 `app\build\app\outputs\flutter-apk` 创建指向实际 APK 输出目录的目录联接，供 Flutter 查找安装包。
+
+### Windows 桌面版
+
+执行 `.\scripts\menu.ps1 -Windows` 后，在 `app\build\windows\` 下生成两个 x64 发布包，均包含所需运行库。
+
+| 版本 | 文件 | 使用方式 |
+|---|---|---|
+| 安装版 | `Finny-Setup-x64.exe` | 中文向导，默认安装至 `%LOCALAPPDATA%\Programs\Finny`。创建开始菜单入口，可选桌面快捷方式。从 Windows「已安装的应用」卸载，保留个人数据。 |
+| 便携版 | `Finny-Windows-x64.zip` | 完整解压到可写目录，运行 `Finny\finny.exe`。保留同目录的 `Finny.portable` 标记、DLL 和 `data` 运行文件。首次使用会创建 `UserData`。 |
+
+安装版和便携版各自保存账本，互不读取；两版均可在设置中查看当前数据目录。
+
+移动便携版前请先退出应用，再复制整个目录。升级时保留 `UserData`，不要将安装版装进便携目录。账本、普通设置和本地快照可以随目录迁移。AI 配置和同步凭据受 Windows DPAPI 保护，换电脑或 Windows 用户后需重新填写。请勿将包含个人数据的目录当作发布包分享。
+
+## 运行测试
+
+```powershell
+cd app
+flutter test
+```
