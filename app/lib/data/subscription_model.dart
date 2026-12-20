@@ -1,4 +1,4 @@
-import '../core/period.dart';
+import 'package:finny/core/period.dart';
 
 /// 订阅周期单位。
 enum CycleUnit {

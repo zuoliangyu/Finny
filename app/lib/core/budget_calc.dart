@@ -1,6 +1,6 @@
 import 'dart:collection';
 
-import 'period.dart';
+import 'package:finny/core/period.dart';
 
 /// YYYY-MM 从这一期起持续生效，only:YYYY-MM 只覆盖指定月份。
 /// 两类设置独立保存，补录往月不会改变下一期的默认值。

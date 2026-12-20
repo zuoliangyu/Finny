@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../core/period.dart';
-import 'ai_client.dart';
+import 'package:finny/core/period.dart';
+import 'package:finny/services/ai/ai_client.dart';
 
 class AppSettings {
   const AppSettings({

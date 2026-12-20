@@ -1,10 +1,10 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import '../core/budget_calc.dart';
-import '../core/classifier.dart';
-import '../core/money.dart';
-import '../core/period.dart';
-import 'models.dart';
+import 'package:finny/core/budget_calc.dart';
+import 'package:finny/core/classifier.dart';
+import 'package:finny/core/money.dart';
+import 'package:finny/core/period.dart';
+import 'package:finny/data/models.dart';
 
 typedef SpendingTotals = ({
   int cents, int count, int subscriptionCents, int subscriptionCount,

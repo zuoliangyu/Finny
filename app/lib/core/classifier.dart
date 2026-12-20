@@ -1,4 +1,4 @@
-import '../data/models.dart';
+import 'package:finny/data/models.dart';
 
 /// 分类建议：首选分类 + 备选 + 来源说明。
 class CategorySuggestion {

@@ -7,13 +7,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'data/database.dart';
-import 'data/repository.dart';
-import 'services/settings_store.dart';
-import 'services/windows_storage.dart';
-import 'state/app_state.dart';
-import 'ui/home_page.dart';
-import 'ui/theme.dart';
+import 'package:finny/app.dart';
+import 'package:finny/data/database.dart';
+import 'package:finny/data/repository.dart';
+import 'package:finny/services/settings_store.dart';
+import 'package:finny/services/windows_storage.dart';
+import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/theme/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -58,23 +58,5 @@ Future<void> main() async {
         child: SelectableText('无法打开$edition数据。$hint\n\n${isolated?.path ?? '请检查 LOCALAPPDATA'}'),
       ))),
     ));
-  }
-}
-
-class FinnyApp extends StatelessWidget {
-  const FinnyApp({super.key, required this.state});
-  final AppState state;
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: kReleaseMode ? 'Finny' : 'Finny Dev',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      locale: const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: HomePage(state: state),
-    );
   }
 }

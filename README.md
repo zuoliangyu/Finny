@@ -21,17 +21,19 @@
 
 ```
 Finny/
-├── app/              # Flutter 项目
+├── app/                  # Flutter 项目
 │   ├── lib/
-│   │   ├── core/     # 金额解析、自然语言录入、分类流水线、预算计算
-│   │   ├── data/     # SQLite 数据库、Repository
-│   │   ├── services/ # 账单导入、加密同步、备份恢复、AI 与本机设置
-│   │   ├── state/    # AppState（ChangeNotifier）
-│   │   └── ui/       # 首页、记账与查账、预算、趋势、订阅、备份、设置
-│   └── test/         # 核心计算、数据与界面测试
-├── rules/            # 识别规则（JSON + 签名）
-├── prototype/        # 原型 HTML（开发参考）
-├── menu.ps1          # Windows / Android 开发与构建菜单
+│   │   ├── main.dart     # 启动入口
+│   │   ├── app.dart      # 应用根组件
+│   │   ├── core/         # 金额解析、自然语言录入、分类流水线、预算与趋势模型
+│   │   ├── data/         # SQLite 数据库、数据模型、Repository
+│   │   ├── services/     # ai/、backup/、import/、sync/ 及本机设置与存储
+│   │   ├── state/        # AppState（ChangeNotifier）
+│   │   └── ui/           # theme/ 与按功能分组的页面（home、entry、budget、trends…）
+│   └── test/             # 与 lib/ 对应的 core、data、services、ui 测试
+├── docs/prototype/       # 原型 HTML（开发参考）
+├── rules/                # 识别规则（JSON + 签名）
+├── scripts/menu.ps1      # Windows / Android 开发与构建菜单
 └── README.md
 ```
 
@@ -45,7 +47,7 @@ Finny/
 
 ### 开发与构建菜单
 
-在仓库根目录打开 PowerShell，执行 `.\menu.ps1`。先选 Windows 桌面端或 Android 安卓端，再选开发运行或构建。Windows 构建会同时生成安装版和便携版。主菜单选 3 可依次构建 Android 和 Windows。输入 0 返回上一级或退出。
+在仓库根目录打开 PowerShell，执行 `.\scripts\menu.ps1`。先选 Windows 桌面端或 Android 安卓端，再选开发运行或构建。Windows 构建会同时生成安装版和便携版。主菜单选 3 可依次构建 Android 和 Windows。输入 0 返回上一级或退出。
 
 Android 开发前请启动模拟器，或在手机上开启 USB 调试并授权连接。单台设备自动选中，多台设备按编号选择。调试期间按 `r` 热重载、`R` 热重启、`q` 停止运行并返回菜单。
 
@@ -53,9 +55,9 @@ Android 开发前请启动模拟器，或在手机上开启 USB 调试并授权�
 
 | 目标 | 开发运行 | 构建发布版 |
 |---|---|---|
-| Windows | `.\menu.ps1 -Windows -Run` 或 `.\menu.ps1 -Run` | `.\menu.ps1 -Windows` |
-| Android | `.\menu.ps1 -Android -Run` | `.\menu.ps1 -Android` |
-| 两端 | 分别启动 | `.\menu.ps1 -All` |
+| Windows | `.\scripts\menu.ps1 -Windows -Run` 或 `.\scripts\menu.ps1 -Run` | `.\scripts\menu.ps1 -Windows` |
+| Android | `.\scripts\menu.ps1 -Android -Run` | `.\scripts\menu.ps1 -Android` |
+| 两端 | 分别启动 | `.\scripts\menu.ps1 -All` |
 
 ### 开发隔离
 
@@ -80,7 +82,7 @@ Android 开发前请启动模拟器，或在手机上开启 USB 调试并授权�
 
 ### Windows 桌面版
 
-执行 `.\menu.ps1 -Windows` 后，在 `app\build\windows\` 下生成两个 x64 发布包，均包含所需运行库。
+执行 `.\scripts\menu.ps1 -Windows` 后，在 `app\build\windows\` 下生成两个 x64 发布包，均包含所需运行库。
 
 | 版本 | 文件 | 使用方式 |
 |---|---|---|
@@ -204,4 +206,4 @@ flutter test
 
 ## 脚本环境
 
-`menu.ps1` 优先使用 PATH 中的 Flutter、已设置的 `JAVA_HOME` 和镜像变量。未设置时使用本机默认路径及 Flutter 国内镜像。脚本退出时恢复原工作目录和环境变量。
+`scripts/menu.ps1` 优先使用 PATH 中的 Flutter、已设置的 `JAVA_HOME` 和镜像变量。未设置时使用本机默认路径及 Flutter 国内镜像。脚本退出时恢复原工作目录和环境变量。

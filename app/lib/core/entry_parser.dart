@@ -1,4 +1,4 @@
-import 'money.dart';
+import 'package:finny/core/money.dart';
 
 /// 一句话录入的解析结果。
 class ParsedEntry {

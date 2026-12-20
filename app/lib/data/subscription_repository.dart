@@ -1,8 +1,8 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import '../core/period.dart';
-import 'models.dart';
-import 'subscription_model.dart';
+import 'package:finny/core/period.dart';
+import 'package:finny/data/models.dart';
+import 'package:finny/data/subscription_model.dart';
 
 /// 订阅相关的数据库读写。
 class SubscriptionRepository {
