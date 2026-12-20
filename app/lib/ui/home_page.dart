@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/budget_calc.dart';
@@ -12,6 +11,8 @@ import '../state/app_state.dart';
 import 'budget_page.dart';
 import 'entry_sheet.dart';
 import 'settings_page.dart';
+import 'subscription_deck.dart';
+import 'subscription_page.dart';
 import 'theme.dart';
 import 'trends_page.dart';
 
@@ -104,16 +105,25 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Column(
                     children: [
-                      _topBar(),
+                      // 订阅卡片堆叠区
+                      SubscriptionDeck(
+                        state: state,
+                        onRecord: () => _inputFocus.requestFocus(),
+                        onManage: () => _open(SubscriptionListPage(state: state)),
+                      ),
+                      // 分隔线
+                      const Divider(height: 1),
+                      // 预算 + 账单列表
                       Expanded(
                         child: ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 110),
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
                           children: [
                             if (status != null)
                               BudgetCard(
                                 status: status,
                                 onTap: () => _open(BudgetPage(state: state)),
                               ),
+                            _actionRow(),
                             _recordsHeader(),
                             ..._dayGroups(),
                           ],
@@ -122,10 +132,7 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                   const Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: 110,
+                    left: 0, right: 0, bottom: 0, height: 110,
                     child: IgnorePointer(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -149,49 +156,45 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _topBar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 16, 12),
-      child: Row(
-        children: [
-          SvgPicture.asset('assets/finny.svg', width: 36, height: 36),
+  /// 趋势 / 设置快捷操作行。
+  Widget _actionRow() => Padding(
+        padding: const EdgeInsets.fromLTRB(0, 4, 0, 4),
+        child: Row(children: [
+          _actionChip(Icons.show_chart, '趋势', () => _open(TrendsPage(state: state))),
+          const SizedBox(width: 8),
+          _actionChip(Icons.settings_outlined, '设置', () => _open(SettingsPage(state: state))),
           const Spacer(),
-          Material(
-            color: FinnyColors.card,
-            borderRadius: BorderRadius.circular(999),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(999),
-              onTap: _pickPeriod,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-                child: Text('${state.selectedPeriod.label} ▾',
-                    style: const TextStyle(fontSize: 14, color: FinnyColors.ink2)),
+          GestureDetector(
+            onTap: _pickPeriod,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: FinnyColors.card,
+                borderRadius: BorderRadius.circular(99),
               ),
+              child: Text('${state.selectedPeriod.label} ▾',
+                  style: const TextStyle(fontSize: 13, color: FinnyColors.ink2)),
             ),
           ),
-          const SizedBox(width: 8),
-          _iconButton(Icons.show_chart, '趋势', FinnyColors.green, () => _open(TrendsPage(state: state))),
-          const SizedBox(width: 8),
-          _iconButton(Icons.settings_outlined, '设置', FinnyColors.ink2, () => _open(SettingsPage(state: state))),
-        ],
-      ),
-    );
-  }
+        ]),
+      );
 
-  Widget _iconButton(IconData icon, String tip, Color color, VoidCallback onTap) {
-    return Tooltip(
-      message: tip,
-      child: Material(
+  Widget _actionChip(IconData icon, String label, VoidCallback onTap) => Material(
         color: FinnyColors.card,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(99),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(99),
           onTap: onTap,
-          child: SizedBox(width: 36, height: 36, child: Icon(icon, size: 19, color: color)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 15, color: FinnyColors.ink2),
+              const SizedBox(width: 4),
+              Text(label, style: const TextStyle(fontSize: 13, color: FinnyColors.ink2)),
+            ]),
+          ),
         ),
-      ),
-    );
-  }
+      );
 
   Widget _recordsHeader() {
     return const Padding(

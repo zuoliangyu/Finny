@@ -6,6 +6,8 @@ import '../core/money.dart';
 import '../core/period.dart';
 import '../data/models.dart';
 import '../data/repository.dart';
+import '../data/subscription_model.dart';
+import '../data/subscription_repository.dart';
 import '../services/ai_client.dart';
 import '../services/settings_store.dart';
 
@@ -84,12 +86,15 @@ class AppState extends ChangeNotifier {
   AppState({
     required this.repo,
     required this.settingsStore,
+    SubscriptionRepository? subscriptionRepo,
     DateTime Function()? clock,
     Future<AiChoice?> Function(AiConfig config, String note, List<String> names)? aiCall,
   })  : clock = clock ?? DateTime.now,
-        _aiCall = aiCall ?? _defaultAiCall;
+        _aiCall = aiCall ?? _defaultAiCall,
+        _subRepo = subscriptionRepo ?? SubscriptionRepository(repo.db);
 
   final Repository repo;
+  final SubscriptionRepository _subRepo;
   final SettingsStore settingsStore;
   final DateTime Function() clock;
   final Future<AiChoice?> Function(AiConfig config, String note, List<String> names) _aiCall;
@@ -97,6 +102,7 @@ class AppState extends ChangeNotifier {
   AppSettings settings = const AppSettings();
   List<Category> categories = const [];
   List<LearnedMapping> learned = const [];
+  List<Subscription> subscriptions = const [];
 
   late Period selectedPeriod;
   List<Txn> txns = const [];
@@ -120,6 +126,8 @@ class AppState extends ChangeNotifier {
     selectedPeriod = currentPeriod;
     await _reloadMeta();
     await reload();
+    await _reloadSubscriptions();
+    await _processAutoRecord();
     loaded = true;
     notifyListeners();
   }
@@ -127,6 +135,10 @@ class AppState extends ChangeNotifier {
   Future<void> _reloadMeta() async {
     categories = await repo.categories();
     learned = await repo.learnedMappings();
+  }
+
+  Future<void> _reloadSubscriptions() async {
+    subscriptions = await _subRepo.all();
   }
 
   /// 重新读取首页周期的账单和预算状态。
@@ -191,6 +203,48 @@ class AppState extends ChangeNotifier {
       p = p.previous;
     }
     return result;
+  }
+
+  // ---------- 订阅 ----------
+
+  Future<void> saveSubscription(SubscriptionDraft draft) async {
+    if (draft.id == null) {
+      await _subRepo.add(draft, now: clock());
+    } else {
+      await _subRepo.update(draft.id!, draft);
+    }
+    await _reloadSubscriptions();
+    notifyListeners();
+  }
+
+  Future<void> deleteSubscription(int id) async {
+    await _subRepo.delete(id);
+    await _reloadSubscriptions();
+    notifyListeners();
+  }
+
+  /// App 启动时检查所有到期的 autoRecord 订阅，自动生成记账并推进 nextDue。
+  Future<void> _processAutoRecord() async {
+    final today = clock();
+    final due = await _subRepo.dueForAutoRecord(today);
+    if (due.isEmpty) return;
+    final fallback = categories.firstWhere((c) => c.isFallback);
+    for (final s in due) {
+      final categoryId = s.categoryId ?? fallback.id;
+      await repo.saveTxn(
+        TxnDraft(
+          amount: s.amountCents,
+          note: s.name,
+          categoryId: categoryId,
+          time: s.nextDue,
+          origin: EntryOrigin.manual,
+          classSource: ClassSource.rule,
+        ),
+        now: today,
+      );
+      await _subRepo.advanceDue(s.id, s.nextDue, s.cycleUnit, s.cycleEvery);
+    }
+    await reload();
   }
 
   // ---------- 记账 ----------

@@ -2,7 +2,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// 数据库结构与默认数据。
 class FinnyDatabase {
-  static const version = 1;
+  static const version = 2;
 
   static Future<Database> open(DatabaseFactory factory, String path) {
     return factory.openDatabase(
@@ -11,6 +11,9 @@ class FinnyDatabase {
         version: version,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) => _create(db),
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) await _migrate1to2(db);
+        },
       ),
     );
   }
@@ -53,6 +56,7 @@ class FinnyDatabase {
         period_key TEXT PRIMARY KEY,
         amount INTEGER NOT NULL CHECK (amount >= 0)
       )''');
+    batch.execute(_createSubscriptionsSQL);
     for (var i = 0; i < defaultCategories.length; i++) {
       final c = defaultCategories[i];
       batch.insert('categories', {
@@ -65,6 +69,29 @@ class FinnyDatabase {
       });
     }
     await batch.commit(noResult: true);
+  }
+
+  static const _createSubscriptionsSQL = '''
+    CREATE TABLE subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      icon TEXT NOT NULL DEFAULT '📦',
+      color INTEGER NOT NULL DEFAULT 0xFF2F7D5B,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      currency TEXT NOT NULL DEFAULT 'CNY',
+      cycle_unit TEXT NOT NULL DEFAULT 'month',
+      cycle_every INTEGER NOT NULL DEFAULT 1,
+      start_date INTEGER NOT NULL,
+      next_due INTEGER NOT NULL,
+      category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+      note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      auto_record INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    )''';
+
+  static Future<void> _migrate1to2(Database db) async {
+    await db.execute(_createSubscriptionsSQL);
   }
 }
 
