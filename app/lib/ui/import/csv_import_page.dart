@@ -190,7 +190,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
                         final skipped = preview!.skipped[index - visible.length];
                         return ListTile(
                           dense: true,
-                          leading: const Icon(Icons.block, color: FinnyColors.ink3, size: 18),
+                          leading: const Icon(Icons.block, size: 18),
                           title: Text('第 ${skipped.row} 行 · ${skipped.reason}'),
                         );
                       },
@@ -220,7 +220,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       FCard(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: EdgeInsets.zero,
         child: ListTile(
           leading: const Icon(Icons.file_upload_outlined),
           title: Text(source == null ? '选择 CSV 或 XLSX 文件' : _name, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -232,9 +232,9 @@ class _CsvImportPageState extends State<CsvImportPage> {
       ),
       if (source == null) ...[
         FCard(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: EdgeInsets.zero,
           child: ListTile(
-            leading: const Icon(Icons.download_outlined, color: FinnyColors.green),
+            leading: const Icon(Icons.download_outlined),
             title: const Text('下载 Excel 导入模板'),
             subtitle: const Text('只需填写日期和人民币金额，内附示例'),
             onTap: () => _run(_saveTemplate),
@@ -242,7 +242,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
         ),
         if (_latest case final last?)
           FCard(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+            padding: EdgeInsets.zero,
             child: ListTile(
               title: Text('最近导入 ${last.removable + last.modified} 笔'),
               subtitle: Text(_dateRange(last.first, last.last)),
@@ -250,11 +250,8 @@ class _CsvImportPageState extends State<CsvImportPage> {
               onTap: () => _viewRange(last),
             ),
           ),
-        const Text(
-          '支持 Finny 模板、咔皮记账原始 XLSX、BeeCount 和通用 UTF-8 CSV。仅导入人民币支出，不调用 AI。\n\n'
-          '账单按消费日期显示。点击「最近导入」查看该时段的全部记录，或在首页切换月份。',
-          style: TextStyle(color: FinnyColors.ink2, height: 1.6),
-        ),
+        Text('支持 Finny 模板、咔皮记账原始 XLSX、BeeCount 和通用 UTF-8 CSV。仅导入人民币支出，不调用 AI。',
+            style: context.caption),
         if (_latest != null && _latest!.removable > 0)
           TextButton(onPressed: () => _run(_undo), child: Text('撤销最近一次导入（${_latest!.removable} 笔）')),
       ] else if (preview == null) ...[
@@ -297,10 +294,10 @@ class _CsvImportPageState extends State<CsvImportPage> {
                 style: const TextStyle(fontWeight: FontWeight.w600)),
           ),
         if (source.isKapi)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
             child: Text('仅预览「收支账单」中的正额支出，按人民币计算。请核对币种、分类和疑似重复项。',
-                style: TextStyle(color: FinnyColors.ink2)),
+                style: context.caption),
           ),
         if (preview.categories.isNotEmpty)
           FCard(
@@ -329,12 +326,12 @@ class _CsvImportPageState extends State<CsvImportPage> {
         if (preview.skipped.isNotEmpty)
           Text(
             preview.skipCounts.entries.map((e) => '${e.key} ${e.value} 笔').join(' · '),
-            style: const TextStyle(fontSize: 13, color: FinnyColors.ink2),
+            style: context.caption,
           ),
         if (preview.entries.any((e) => e.duplicate != CsvDuplicate.none)) ...[
-          const Text(
-            '同一分钟、金额和备注相同的记录可能重复。账本已有的默认不选，文件内重复的默认保留。',
-            style: TextStyle(fontSize: 13, color: FinnyColors.orangeText),
+          Text(
+            '同一分钟、金额和备注相同，或与订阅扣款同日同金额的记录可能重复。账本已有的默认不选，文件内重复的默认保留。',
+            style: context.caption.copyWith(color: context.colors.orangeText),
           ),
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -378,6 +375,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
     final time = item.time.toIso8601String().substring(0, 19).replaceFirst('T', ' ');
     final warning = switch (item.duplicate) {
       CsvDuplicate.inLedger => ' · 账本内疑似重复',
+      CsvDuplicate.subscription => ' · 可能是已入账的订阅',
       CsvDuplicate.inFile => ' · 文件内疑似重复',
       CsvDuplicate.none => '',
     };

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:finny/services/backup/backup_service.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/theme/panel.dart';
 import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
 
@@ -67,24 +68,15 @@ class _BackupPageState extends State<BackupPage> {
     }
     if (!mounted) return;
     final range = backup.count == 0 ? '无账单' : '${_date(backup.first)} 至 ${_date(backup.last)}';
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('替换当前账本？'),
-        content: Text(
-          '${backup.count} 笔账单 · ${backup.subscriptions} 项订阅\n$range\n\n'
+    final confirmed = await confirmDialog(
+      context,
+      title: '替换当前账本？',
+      content: '${backup.count} 笔账单 · ${backup.subscriptions} 项订阅\n$range\n\n'
           '当前账本和预算设置将被覆盖。应用会在本机保留替换前的账本，仅保留最近一份。AI 配置不变。',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('确认替换', style: TextStyle(color: FinnyColors.red)),
-          ),
-        ],
-      ),
+      action: '确认替换',
+      danger: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     await _service.restore(backup);
     if (mounted) showSnack(context, '已恢复账本');
   }
@@ -95,53 +87,34 @@ class _BackupPageState extends State<BackupPage> {
       canPop: !_busy,
       child: Scaffold(
         appBar: AppBar(title: const Text('备份与恢复')),
-        body: Narrow(
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              FCard(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.file_download_outlined),
-                      title: const Text('导出本地备份'),
-                      onTap: _busy ? null : () => _run(_export),
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.file_upload_outlined),
-                      title: const Text('从备份文件恢复'),
-                      onTap: _busy ? null : () => _run(_restore),
-                    ),
-                    if (_service.beforeImport.existsSync())
-                      ListTile(
-                        leading: const Icon(Icons.history),
-                        title: const Text('恢复上次导入前的账本'),
-                        onTap: _busy ? null : () => _run(() => _restore(snapshot: _service.beforeImport)),
-                      ),
-                    if (_service.beforeSync.existsSync())
-                      ListTile(
-                        leading: const Icon(Icons.history),
-                        title: const Text('恢复上次合并前的账本'),
-                        onTap: _busy ? null : () => _run(() => _restore(snapshot: _service.beforeSync)),
-                      ),
-                    if (_service.previous.existsSync())
-                      ListTile(
-                        leading: const Icon(Icons.history),
-                        title: const Text('恢复上次替换前的账本'),
-                        onTap: _busy ? null : () => _run(() => _restore(snapshot: _service.previous)),
-                      ),
-                  ],
+        body: PageList(children: [
+          RowGroup(children: [
+            ListTile(
+              leading: const Icon(Icons.file_download_outlined),
+              title: const Text('导出本地备份'),
+              onTap: _busy ? null : () => _run(_export),
+            ),
+            ListTile(
+              leading: const Icon(Icons.file_upload_outlined),
+              title: const Text('从备份文件恢复'),
+              onTap: _busy ? null : () => _run(_restore),
+            ),
+            for (final (file, label) in [
+              (_service.beforeImport, '恢复上次导入前的账本'),
+              (_service.beforeSync, '恢复上次合并前的账本'),
+              (_service.previous, '恢复上次替换前的账本'),
+            ])
+              if (file.existsSync())
+                ListTile(
+                  leading: const Icon(Icons.history),
+                  title: Text(label),
+                  onTap: _busy ? null : () => _run(() => _restore(snapshot: file)),
                 ),
-              ),
-              const Text(
-                '备份包含账单、分类、分类记忆、预算和订阅，不含 AI 配置和密钥。JSON 文件未经加密，请妥善保管。',
-                style: TextStyle(fontSize: 13, color: FinnyColors.ink2, height: 1.6),
-              ),
-              if (_busy) const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
-            ],
-          ),
-        ),
+          ]),
+          Text('备份包含账单、分类、分类记忆、预算和订阅，不含 AI 配置和密钥。JSON 文件未经加密，请妥善保管。',
+              style: context.caption),
+          if (_busy) const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
+        ]),
       ),
     );
   }

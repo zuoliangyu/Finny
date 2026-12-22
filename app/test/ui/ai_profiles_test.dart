@@ -262,6 +262,8 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField).at(2)).controller!.text, isEmpty);
     expect(find.textContaining('Responses 优先'), findsOneWidget);
     await tap(find.byType(CloseButton));
+    // 有未保存的修改时先确认。
+    await tap(find.text('放弃'));
     expect(state.settings.activeAi!.apiKey, b.apiKey);
     await tap(find.text('仅用本地分类'));
     expect(state.settings.aiConfigured, isFalse);

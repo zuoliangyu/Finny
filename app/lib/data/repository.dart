@@ -114,6 +114,13 @@ class Repository {
     await db.delete('learned', where: 'key = ?', whereArgs: [key]);
   }
 
+  Future<void> restoreLearned(LearnedMapping m) async {
+    await db.insert('learned', {
+      'key': m.key, 'category_id': m.categoryId, 'hits': m.hits,
+      'updated_at': m.updatedAt.millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
   // ---------- 账单 ----------
 
   Future<int> saveTxn(TxnDraft draft, {DateTime? now}) async {
@@ -135,8 +142,20 @@ class Repository {
     return draft.id!;
   }
 
-  Future<void> deleteTxn(int id) async {
-    await db.delete('transactions', where: 'id = ?', whereArgs: [id]);
+  Future<Txn?> txnById(int id) async {
+    final rows = await db.query('transactions', where: 'id = ?', whereArgs: [id]);
+    return rows.isEmpty ? null : Txn.fromRow(rows.single);
+  }
+
+  /// 返回被删除的原始整行，撤销时连同同步标识和导入信息一起写回。
+  Future<Map<String, Object?>?> deleteTxn(int id) => db.transaction((txn) async {
+        final rows = await txn.query('transactions', where: 'id = ?', whereArgs: [id]);
+        await txn.delete('transactions', where: 'id = ?', whereArgs: [id]);
+        return rows.firstOrNull;
+      });
+
+  Future<void> restoreTxn(Map<String, Object?> row) async {
+    await db.insert('transactions', row, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   /// [start, end) 区间内的账单，新的在前。
@@ -283,6 +302,12 @@ class Repository {
       return count;
     });
   }
+
+  /// 只在该周期还没有预算时写入，不影响其他周期。
+  Future<void> inheritBudget(String periodKey, int amount) => db.transaction((txn) async {
+        if (BudgetSchedule(await txn.query('budget_changes')).baseFor(periodKey) != null) return;
+        await txn.insert('budget_changes', {'period_key': periodKey, 'amount': amount});
+      });
 
   /// 从 [periodKey] 开始生效，之后的旧设置作废，之前的周期不受影响。
   Future<void> setBudget(String periodKey, int amount) async {

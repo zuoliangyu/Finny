@@ -79,6 +79,21 @@ class Subscription {
 
   bool get isActive => status == SubStatus.active;
 
+  /// 折算到每月的金额，单位分。
+  double get monthlyCents => amountCents / cycleEvery * switch (cycleUnit) {
+        CycleUnit.day => 365 / 12,
+        CycleUnit.week => 365 / 84,
+        CycleUnit.month => 1,
+        CycleUnit.year => 1 / 12,
+      };
+
+  /// 三天内到期。半年以上的长周期金额较大，提前 30 天提醒。
+  bool isSoon(DateTime today) {
+    final days = daysUntilDue(today);
+    final long = daysBetween(nextDue, followingDue) >= 180;
+    return isActive && days >= 0 && days <= (long ? 30 : 3);
+  }
+
   /// 每次都以首次扣款日为基准，避免二月末将后续扣款日永久提前。
   DateTime get followingDue => nextDueAfter(
         startDate, cycleUnit, cycleEvery,
@@ -111,8 +126,9 @@ class Subscription {
     final every = row['cycle_every'] as int? ?? 1;
     final unit = CycleUnit.parse(row['cycle_unit'] as String? ?? 'month');
     final currency = row['currency'] as String? ?? 'CNY';
-    final start = DateTime.fromMillisecondsSinceEpoch(row['start_date'] as int);
-    final due = DateTime.fromMillisecondsSinceEpoch(row['next_due'] as int);
+    final start = parseDayKey(row['start_date'] as int);
+    final due = parseDayKey(row['next_due'] as int);
+    if (start == null || due == null) throw const FormatException('订阅日期无效');
     // 旧表允许零周期，保留条目供手动修正，禁止自动扣款。
     final interval = every > 0 ? every : 1;
     return Subscription(
@@ -134,39 +150,6 @@ class Subscription {
         createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
       );
   }
-
-  Subscription copyWith({
-    String? name,
-    String? icon,
-    int? color,
-    int? amountCents,
-    String? currency,
-    CycleUnit? cycleUnit,
-    int? cycleEvery,
-    DateTime? startDate,
-    DateTime? nextDue,
-    int? categoryId,
-    String? note,
-    SubStatus? status,
-    bool? autoRecord,
-  }) =>
-      Subscription(
-        id: id,
-        name: name ?? this.name,
-        icon: icon ?? this.icon,
-        color: color ?? this.color,
-        amountCents: amountCents ?? this.amountCents,
-        currency: currency ?? this.currency,
-        cycleUnit: cycleUnit ?? this.cycleUnit,
-        cycleEvery: cycleEvery ?? this.cycleEvery,
-        startDate: startDate ?? this.startDate,
-        nextDue: nextDue ?? this.nextDue,
-        categoryId: categoryId ?? this.categoryId,
-        note: note ?? this.note,
-        status: status ?? this.status,
-        autoRecord: autoRecord ?? this.autoRecord,
-        createdAt: createdAt,
-      );
 }
 
 /// 从首次扣款日算第 k 期，k = 0 即首次扣款日。
@@ -195,6 +178,35 @@ DateTime nextDueAfter(DateTime anchor, CycleUnit unit, int every, DateTime today
   final k = elapsed ~/ every;
   final due = nthCharge(anchor, unit, every, k);
   return due.isBefore(target) ? nthCharge(anchor, unit, every, k + 1) : due;
+}
+
+/// 编辑后的下次扣款日。界面预览和保存共用，避免两边算得不一样。
+DateTime dueAfterEdit(Subscription old,
+    {required DateTime start, required CycleUnit unit, required int every,
+    required SubStatus status, required DateTime now}) {
+  final today = dateOnly(now);
+  // 编辑名称、金额等不重置进度。恢复时直接略过暂停期间的期次。
+  if (old.startDate == dateOnly(start) && old.cycleUnit == unit && old.cycleEvery == every) {
+    final resumed = !old.isActive && status == SubStatus.active && old.nextDue.isBefore(today);
+    return resumed ? nextDueAfter(start, unit, every, today) : old.nextDue;
+  }
+  // 到期未处理的一期不能因为改期而消失，从原定日期起重新对齐。
+  if (old.isActive && !old.nextDue.isAfter(today)) {
+    return nextDueAfter(start, unit, every, old.nextDue);
+  }
+  final todayHandled = old.nextDue.isAfter(today) &&
+      nextDueAfter(old.startDate, old.cycleUnit, old.cycleEvery, today) == today;
+  var due = nextDueAfter(start, unit, every,
+      todayHandled ? DateTime(today.year, today.month, today.day + 1) : today);
+  final sameCycle = unit == old.cycleUnit && every == old.cycleEvery;
+  if (!old.isActive || !sameCycle || !old.nextDue.isAfter(old.startDate)) return due;
+  // 只挪动日期时，本期通常已经扣过。取离原定下次最近的一期，避免同一期记两笔。
+  while (due.isBefore(old.nextDue)) {
+    final next = nextDueAfter(start, unit, every, DateTime(due.year, due.month, due.day + 1));
+    if (daysBetween(old.nextDue, next).abs() >= daysBetween(due, old.nextDue)) break;
+    due = next;
+  }
+  return due;
 }
 
 /// 月份加法：保留日（31号加一个月 → 目标月末日）。

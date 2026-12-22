@@ -50,8 +50,8 @@ void main() {
       'sync_id': 'test:membership',
       'name': '会员',
       'amount_cents': 600,
-      'start_date': date,
-      'next_due': date,
+      'start_date': 20270101,
+      'next_due': 20270101,
       'created_at': date,
     });
   });
@@ -111,11 +111,17 @@ void main() {
         row.remove('import_modified');
       }
     }
+    // 旧格式的订阅日期是本地零点的时间戳。
+    final start = DateTime(2027).millisecondsSinceEpoch;
+    old['subscriptions'].single
+      ..['start_date'] = start
+      ..['next_due'] = start;
     old['categories'].add({...old['categories'].first as Map, 'id': 20, 'name': '手工'});
     final bytes = utf8.encode(jsonEncode(old));
     await service.restore(await service.preview(bytes));
     final current = jsonDecode(utf8.decode(await service.export()));
-    expect(current['format'], 'finny-2');
+    expect(current['format'], 'finny-3');
+    expect(current['subscriptions'].single['next_due'], 20270101);
     final categories = current['categories'] as List;
     expect(categories.first['sync_id'], 'seed:1');
     expect(categories.singleWhere((c) => c['is_fallback'] == 1)['sync_id'], 'seed:fallback');

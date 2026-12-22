@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:finny/services/ai/ai_client.dart';
 import 'package:finny/services/ai/ai_presets.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/theme/panel.dart';
 import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
 
@@ -43,24 +44,19 @@ class _AiProfilesCardState extends State<AiProfilesCard> {
   Widget build(BuildContext context) {
     final s = widget.state.settings;
     return Column(children: [
-      Row(children: [
-        const Expanded(child: Text('AI 配置', style: TextStyle(color: FinnyColors.ink2))),
-        TextButton.icon(
-          icon: const Icon(Icons.add, size: 18),
-          label: const Text('添加配置'),
-          onPressed: _saving ? null : () => _edit(),
-        ),
-      ]),
+      SectionTitle(
+        'AI 配置',
+        trailing: TextButton(onPressed: _saving ? null : () => _edit(), child: const Text('添加配置')),
+      ),
       FCard(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: EdgeInsets.zero,
         child: Column(children: [
           if (s.aiProfiles.isEmpty)
             ListTile(
-              leading: const Icon(Icons.auto_awesome_outlined, color: FinnyColors.violet),
-              title: const Text('选择预设或自定义接口'),
-              subtitle: const Text('添加第一套配置后自动启用'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _edit(),
+              title: Text(s.vaultUnavailable ? '无法读取本机密钥库' : '未启用'),
+              subtitle: Text(s.vaultUnavailable
+                  ? '已有的 AI 配置没有丢失，请重启应用后再试'
+                  : '只用本地分类也能记账，添加后可自动分类和提问'),
             )
           else ...[
             for (final c in s.aiProfiles)
@@ -136,6 +132,10 @@ class _EditorState extends State<_Editor> {
     scanConcurrency: _concurrency, scanBatchSize: _batchSize,
     scanTimeoutSeconds: _timeoutSeconds,
   );
+
+  bool get _dirty => widget.existing == null
+      ? [_name, _base, _key, _model].any((field) => field.text.trim().isNotEmpty)
+      : _config != widget.existing;
 
   @override
   void dispose() {
@@ -311,17 +311,17 @@ class _EditorState extends State<_Editor> {
   Widget build(BuildContext context) {
     final preset = _preset;
     final first = widget.state.settings.aiProfiles.isEmpty;
-    return Dialog(
+    return DirtyGuard(dirty: !_busy && _dirty, child: Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: SizedBox(width: 460, child: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
             Expanded(child: Text(widget.existing == null ? '添加 AI 配置' : '编辑 AI 配置',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
             if (widget.existing != null)
               IconButton(tooltip: '删除配置', onPressed: _busy ? null : () => _run(delete: true),
-                  icon: const Icon(Icons.delete_outline, color: FinnyColors.red)),
+                  icon: Icon(Icons.delete_outline, color: context.colors.red)),
             const CloseButton(),
           ]),
           ListTile(
@@ -333,7 +333,7 @@ class _EditorState extends State<_Editor> {
             trailing: const Icon(Icons.expand_more),
             onTap: _busy ? null : _pick,
           ),
-          TextField(controller: _name, enabled: !_busy,
+          TextField(controller: _name, enabled: !_busy, onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(labelText: '配置名称', hintText: '留空使用模型名')),
           const SizedBox(height: 12),
           TextField(controller: _base, enabled: !_busy, onChanged: _addressChanged,
@@ -383,7 +383,7 @@ class _EditorState extends State<_Editor> {
                     ? '$_listHint${_models.isEmpty ? '，可手动填写' : '，可从已有列表选择或手填'}'
                     : _remoteModels == null ? '内置 ${_models.length} 个模型，填写密钥后自动获取'
                     : '已获取 ${_models.length} 个模型${_autoFilled ? '，已自动填入' : '，点击右侧箭头选择'}',
-                style: const TextStyle(fontSize: 12, color: FinnyColors.ink2),
+                style: context.caption,
               ),
             ),
           const SizedBox(height: 12),
@@ -401,14 +401,14 @@ class _EditorState extends State<_Editor> {
             )),
           ]),
           const SizedBox(height: 6),
-          const Text('仅影响全量扫描。请求超时可设 1–${AiConfig.maxScanTimeoutSeconds} 秒，限流时自动降速。每批设为 1 可逐条识别。',
-              style: TextStyle(color: FinnyColors.ink2, fontSize: 12)),
+          Text('仅影响全量扫描。请求超时可设 1–${AiConfig.maxScanTimeoutSeconds} 秒，限流时自动降速。每批设为 1 可逐条识别。',
+              style: context.caption),
           const SizedBox(height: 10),
-          const Text('密钥只存本机系统密钥库。测试使用「奶茶」及分类名。记账时会发送消费描述和分类名，请避免在备注中填写敏感信息。',
-              style: TextStyle(color: FinnyColors.ink2, fontSize: 12)),
+          Text('密钥只存本机系统密钥库。测试使用「奶茶」及分类名。记账时会发送消费描述和分类名，请避免在备注中填写敏感信息。',
+              style: context.caption),
           if (_message != null) Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text(_message!, style: TextStyle(color: _ok ? FinnyColors.green : FinnyColors.red)),
+            child: Text(_message!, style: TextStyle(color: _ok ? context.colors.accent : context.colors.red)),
           ),
           const SizedBox(height: 14),
           Row(children: [
@@ -418,7 +418,7 @@ class _EditorState extends State<_Editor> {
           ]),
         ]),
       )),
-    );
+    ));
   }
 }
 

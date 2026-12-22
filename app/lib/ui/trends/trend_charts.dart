@@ -82,7 +82,7 @@ class _CumulativeChartState extends State<CumulativeChart> {
         child: GestureDetector(
           onTapDown: (e) => _update(e.localPosition, size),
           onPanUpdate: (e) => _update(e.localPosition, size),
-          child: CustomPaint(size: size, painter: _CumulativePainter(widget.data, _hover)),
+          child: CustomPaint(size: size, painter: _CumulativePainter(widget.data, _hover, context.colors)),
         ),
       );
     });
@@ -114,7 +114,8 @@ class _ChartGeometry {
 }
 
 class _CumulativePainter extends CustomPainter {
-  _CumulativePainter(this.d, this.hover);
+  _CumulativePainter(this.d, this.hover, this.c);
+  final FinnyColors c;
   final TrendData d;
   final int? hover;
 
@@ -122,27 +123,29 @@ class _CumulativePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final g = _ChartGeometry(size, d);
     final grid = Paint()
-      ..color = FinnyColors.track
+      ..color = c.muted
       ..strokeWidth = 1;
-    for (var k = 0; k <= 3; k++) {
-      final v = g.maxY * k / 3;
+    // 上限都是 1/2/2.5/5 的倍数，五等分后刻度仍是整数。
+    for (var k = 0; k <= 5; k++) {
+      final v = g.maxY * k / 5;
       final yy = g.y(v);
       canvas.drawLine(Offset(g.left, yy), Offset(size.width - g.right, yy), grid);
-      _text(canvas, formatCompact(v.round()), Offset(g.left - 6, yy), align: TextAlign.right);
+      _text(canvas, formatCompact(v.round()), Offset(g.left - 6, yy), c.ink3, align: TextAlign.right);
     }
     d.xLabels.forEach((i, label) {
-      _text(canvas, label, Offset(g.x(i), size.height - 8), align: TextAlign.center);
+      _text(canvas, label, Offset(g.x(i), size.height - 8), c.ink3,
+          align: i == d.days - 1 ? TextAlign.right : TextAlign.center);
     });
 
     if ((d.budget ?? 0) > 0) {
       final p = Paint()
-        ..color = FinnyColors.orange
+        ..color = c.orange
         ..strokeWidth = 1.6;
       _dashedLine(canvas, Offset(g.x(0), g.y(d.budget! / d.days)), Offset(g.x(d.days - 1), g.y(d.budget!)), p);
     }
 
-    _polyline(canvas, g, d.previous.take(d.days).toList(), FinnyColors.prev, 2);
-    _polyline(canvas, g, d.current, FinnyColors.green, 2.6);
+    _polyline(canvas, g, d.previous.take(d.days).toList(), c.prev, 2);
+    _polyline(canvas, g, d.current, c.accent, 2.6);
 
     if (d.current.isNotEmpty) {
       final lastI = d.current.length - 1;
@@ -154,23 +157,23 @@ class _CumulativePainter extends CustomPainter {
             last,
             end,
             Paint()
-              ..color = FinnyColors.green.withValues(alpha: 0.6)
+              ..color = c.accent.withValues(alpha: 0.6)
               ..strokeWidth = 2,
             dash: 3);
-        canvas.drawCircle(end, 3, Paint()..color = Colors.white);
+        canvas.drawCircle(end, 3, Paint()..color = c.surface);
         canvas.drawCircle(
             end,
             3,
             Paint()
-              ..color = FinnyColors.green
+              ..color = c.accent
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.6);
         final over = d.budget != null && d.projected! > d.budget!;
         _text(canvas, '≈${formatYuan(d.projected!, decimals: false)}', end + const Offset(-2, -10),
-            align: TextAlign.right, color: over ? FinnyColors.red : FinnyColors.ink2);
+            over ? c.red : c.ink2, align: TextAlign.right);
       }
-      canvas.drawCircle(last, 5, Paint()..color = Colors.white);
-      canvas.drawCircle(last, 4, Paint()..color = FinnyColors.green);
+      canvas.drawCircle(last, 5, Paint()..color = c.surface);
+      canvas.drawCircle(last, 4, Paint()..color = c.accent);
     }
 
     final h = hover;
@@ -178,16 +181,16 @@ class _CumulativePainter extends CustomPainter {
       final pt = Offset(g.x(h), g.y(d.current[h]));
       canvas.drawLine(Offset(pt.dx, g.top), Offset(pt.dx, size.height - g.bottom),
           Paint()
-            ..color = FinnyColors.ink3
+            ..color = c.ink3
             ..strokeWidth = 1);
-      canvas.drawCircle(pt, 4, Paint()..color = FinnyColors.ink);
+      canvas.drawCircle(pt, 4, Paint()..color = c.ink);
       final dayAmount = d.current[h] - (h == 0 ? 0 : d.current[h - 1]);
       final label = '${d.currentDayLabels[h]}  当天 ¥${formatYuan(dayAmount)}  累计 ¥${formatYuan(d.current[h])}';
-      final tp = _layout(label, color: Colors.white, size: 11);
+      final tp = _layout(label, color: c.bg, size: 11);
       var bx = pt.dx - tp.width / 2 - 8;
       bx = bx.clamp(0.0, size.width - tp.width - 16);
       final rect = RRect.fromRectAndRadius(Rect.fromLTWH(bx, 0, tp.width + 16, tp.height + 8), const Radius.circular(8));
-      canvas.drawRRect(rect, Paint()..color = FinnyColors.ink);
+      canvas.drawRRect(rect, Paint()..color = c.ink);
       tp.paint(canvas, Offset(bx + 8, 4));
     }
   }
@@ -208,7 +211,7 @@ class _CumulativePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_CumulativePainter old) => old.d != d || old.hover != hover;
+  bool shouldRepaint(_CumulativePainter old) => old.d != d || old.hover != hover || old.c != c;
 }
 
 /// 近几期总额折线，超预算的点标红，本期为空心点。
@@ -217,11 +220,12 @@ class HistoryChart extends StatelessWidget {
   final List<HistoryBar> bars;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(size: Size.infinite, painter: _HistoryPainter(bars));
+  Widget build(BuildContext context) => CustomPaint(size: Size.infinite, painter: _HistoryPainter(bars, context.colors));
 }
 
 class _HistoryPainter extends CustomPainter {
-  _HistoryPainter(this.bars);
+  _HistoryPainter(this.bars, this.c);
+  final FinnyColors c;
   final List<HistoryBar> bars;
 
   @override
@@ -236,11 +240,11 @@ class _HistoryPainter extends CustomPainter {
     double y(int v) => top + (size.height - top - bottom) * (maxY - v) / (maxY - minY);
 
     if (minY < 0) {
-      canvas.drawLine(Offset(0, y(0)), Offset(size.width, y(0)), Paint()..color = FinnyColors.line);
+      canvas.drawLine(Offset(0, y(0)), Offset(size.width, y(0)), Paint()..color = c.line);
     }
 
     final budgetLine = Paint()
-      ..color = FinnyColors.orange
+      ..color = c.orange
       ..strokeWidth = 1.4;
     for (var i = 0; i < bars.length; i++) {
       final budget = bars[i].budget;
@@ -254,7 +258,7 @@ class _HistoryPainter extends CustomPainter {
     }
 
     final line = Paint()
-      ..color = FinnyColors.green
+      ..color = c.accent
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.4
       ..strokeJoin = StrokeJoin.round;
@@ -271,7 +275,7 @@ class _HistoryPainter extends CustomPainter {
           Offset(x(completed - 1), y(bars[completed - 1].total)),
           Offset(x(completed), y(bars[completed].total)),
           Paint()
-            ..color = FinnyColors.green.withValues(alpha: 0.6)
+            ..color = c.accent.withValues(alpha: 0.6)
             ..strokeWidth = 2,
           dash: 3);
     }
@@ -281,43 +285,44 @@ class _HistoryPainter extends CustomPainter {
       final p = Offset(x(i), y(b.total));
       final over = b.budget != null && b.total > b.budget!;
       if (b.isCurrent) {
-        canvas.drawCircle(p, 3.6, Paint()..color = Colors.white);
+        canvas.drawCircle(p, 3.6, Paint()..color = c.surface);
         canvas.drawCircle(
             p,
             3.6,
             Paint()
-              ..color = FinnyColors.green
+              ..color = c.accent
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.8);
       } else {
-        canvas.drawCircle(p, 5, Paint()..color = Colors.white);
-        canvas.drawCircle(p, 3.6, Paint()..color = over ? FinnyColors.red : FinnyColors.green);
+        canvas.drawCircle(p, 5, Paint()..color = c.surface);
+        canvas.drawCircle(p, 3.6, Paint()..color = over ? c.red : c.accent);
       }
       final label = '${formatYuan(b.total, decimals: false)}${b.isCurrent ? ' 至今' : ''}';
       final above = p.dy - 12 > 4;
-      _text(canvas, label, Offset(p.dx, above ? p.dy - 12 : p.dy + 12),
-          align: TextAlign.center, color: over ? FinnyColors.red : FinnyColors.ink2);
-      _text(canvas, b.label, Offset(p.dx, size.height - 8), align: TextAlign.center);
+      _text(canvas, label, Offset(p.dx, above ? p.dy - 12 : p.dy + 12), over ? c.red : c.ink2,
+          align: TextAlign.center);
+      _text(canvas, b.label, Offset(p.dx, size.height - 8), c.ink3, align: TextAlign.center);
     }
   }
 
   @override
-  bool shouldRepaint(_HistoryPainter old) => old.bars != bars;
+  bool shouldRepaint(_HistoryPainter old) => old.bars != bars || old.c != c;
 }
 
-TextPainter _layout(String text, {Color color = FinnyColors.ink3, double size = 9.5}) {
+TextPainter _layout(String text, {required Color color, double size = 10.5}) {
   return TextPainter(
     text: TextSpan(
       text: text,
-      style: TextStyle(fontSize: size, color: color, fontFamilyFallback: const ['Microsoft YaHei UI']),
+      style: TextStyle(fontSize: size, color: color, fontFamily: fontFamily, fontFamilyFallback: fontFallback)
+          .merge(numStyle),
     ),
     textDirection: TextDirection.ltr,
   )..layout();
 }
 
 /// 以 [anchor] 为基准绘制文字：竖直居中，水平按 [align] 对齐。
-void _text(Canvas canvas, String text, Offset anchor, {TextAlign align = TextAlign.left, Color? color}) {
-  final tp = _layout(text, color: color ?? FinnyColors.ink3);
+void _text(Canvas canvas, String text, Offset anchor, Color color, {TextAlign align = TextAlign.left}) {
+  final tp = _layout(text, color: color);
   final dx = switch (align) {
     TextAlign.right => anchor.dx - tp.width,
     TextAlign.center => anchor.dx - tp.width / 2,

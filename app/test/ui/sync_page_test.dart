@@ -73,6 +73,8 @@ class _Conflict extends Fake implements SyncConflict {
   @override
   String get key => 'test';
   @override
+  bool get hasOwn => true;
+  @override
   String get title => '午餐';
   @override
   String get local => '本机备注';

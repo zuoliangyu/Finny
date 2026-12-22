@@ -10,12 +10,8 @@ class SubscriptionRepository {
 
   final Database db;
 
-  Future<List<Subscription>> all({bool activeOnly = false}) async {
-    final rows = await db.query(
-      'subscriptions',
-      where: activeOnly ? "status = 'active'" : null,
-      orderBy: 'next_due ASC',
-    );
+  Future<List<Subscription>> all() async {
+    final rows = await db.query('subscriptions', orderBy: 'next_due ASC');
     return rows.map(Subscription.fromRow).toList();
   }
 
@@ -36,8 +32,8 @@ class SubscriptionRepository {
       'currency': d.currency,
       'cycle_unit': d.cycleUnit.name,
       'cycle_every': d.cycleEvery,
-      'start_date': dateOnly(d.startDate).millisecondsSinceEpoch,
-      'next_due': due.millisecondsSinceEpoch,
+      'start_date': dayKey(d.startDate),
+      'next_due': dayKey(due),
       'category_id': d.categoryId,
       'note': d.note.trim(),
       'status': d.status.name,
@@ -57,24 +53,25 @@ class SubscriptionRepository {
     await db.transaction((txn) async {
       final old = await byId(id, executor: txn);
       if (old == null) return;
-      final today = dateOnly(now ?? DateTime.now());
-      // 编辑名称、金额等不重置进度。恢复时直接略过暂停期间的期次。
-      var due = old.nextDue;
-      if (old.startDate != dateOnly(d.startDate) ||
-          old.cycleUnit != d.cycleUnit || old.cycleEvery != d.cycleEvery) {
-        final todayHandled = old.nextDue.isAfter(today) &&
-            nextDueAfter(old.startDate, old.cycleUnit, old.cycleEvery, today) == today;
-        due = nextDueAfter(d.startDate, d.cycleUnit, d.cycleEvery,
-            todayHandled ? DateTime(today.year, today.month, today.day + 1) : today);
-      } else if (!old.isActive && d.status == SubStatus.active && due.isBefore(today)) {
-        due = nextDueAfter(d.startDate, d.cycleUnit, d.cycleEvery, today);
-      }
+      if (d.cycleEvery < 1) throw ArgumentError('周期必须为正数');
+      final due = dueAfterEdit(old, start: d.startDate, unit: d.cycleUnit, every: d.cycleEvery,
+          status: d.status, now: now ?? DateTime.now());
       await txn.update('subscriptions', _values(d, due), where: 'id = ?', whereArgs: [id]);
     });
   }
 
   Future<void> delete(int id) async {
     await db.delete('subscriptions', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// 该订阅已入账的扣款，新的在前。账单标识自带订阅标识，不需要另存流水。
+  Future<List<Txn>> charges(int id) async {
+    final rows = await db.rawQuery('''
+      SELECT t.* FROM transactions t JOIN subscriptions s
+        ON substr(t.sync_id, 1, length(s.sync_id) + 8) = 'charge:' || s.sync_id || ':'
+      WHERE s.id = ? ORDER BY t.occurred_at DESC, t.id DESC
+    ''', [id]);
+    return rows.map(Txn.fromRow).toList();
   }
 
   /// 事务内复核期次，再写账并推进进度，重复点击和并发刷新只会处理一次。
@@ -119,7 +116,7 @@ class SubscriptionRepository {
         }
       }
       await txn.update('subscriptions',
-          {'next_due': s.followingDue.millisecondsSinceEpoch},
+          {'next_due': dayKey(s.followingDue)},
           where: 'id = ?', whereArgs: [s.id]);
     });
   }

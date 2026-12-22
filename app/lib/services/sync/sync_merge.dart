@@ -79,15 +79,23 @@ String _describe(_Row? row, Map<String, String> names) {
     if (id != null) names[id] ?? '其他',
     if (row['amount'] != null) '¥${formatYuan(row['amount'] as int)}',
     if (row['amount_cents'] != null) '${row['currency']} ${formatYuan(row['amount_cents'] as int)}',
-    for (final field in ['occurred_at', 'start_date', 'next_due'])
-      if (row[field] != null) DateTime.fromMillisecondsSinceEpoch(row[field] as int).toString().split('.').first,
-    if (row['status'] != null) '${row['status']} · ${row['cycle_every']} ${row['cycle_unit']}',
+    if (row['occurred_at'] != null)
+      DateTime.fromMillisecondsSinceEpoch(row['occurred_at'] as int).toString().split('.').first,
+    for (final (field, label) in const [('start_date', '首次'), ('next_due', '下次')])
+      if (row[field] case final int key)
+        if (parseDayKey(key) case final day?) '$label ${day.year}/${day.month}/${day.day}',
+    if (row['status'] != null) ...[
+      switch (SubStatus.parse(row['status'] as String)) {
+        SubStatus.active => '订阅中', SubStatus.paused => '已暂停', SubStatus.cancelled => '已停用',
+      },
+      '每 ${row['cycle_every']} ${CycleUnit.parse(row['cycle_unit'] as String).label}',
+    ],
     if (row['startDay'] != null) '每月 ${row['startDay']} 日起 · ${row['rollover'] ? '顺延' : '不顺延'}',
   ].join(' · ');
 }
 
 class SyncConflict {
-  SyncConflict._(this.key, this._a, this._b, Map<String, String> names) {
+  SyncConflict._(this.key, this._a, this._b, Map<String, String> names, {required this.hasOwn}) {
     local = _describe(_a.data, names);
     remote = _describe(_b.data, names);
     if (local == remote) {
@@ -101,8 +109,11 @@ class SyncConflict {
     }
   }
   final String key;
+
+  /// [local] 是否就是这台设备上的内容。两个版本也可能都来自其他设备。
+  final bool hasOwn;
   final _Version _a, _b;
-  late final String local, remote;
+  late String local, remote;
   String get title => switch (key[0]) {
     'c' => '分类变更',
     'b' => '${key.split(':').last} 预算',
@@ -142,7 +153,8 @@ class _Merge {
       }
       heads[key] = versions.first;
       if (versions.length == 2) {
-        conflicts.add(SyncConflict._(key, versions.first, versions.last, names));
+        conflicts.add(SyncConflict._(key, versions.first, versions.last, names,
+            hasOwn: local[key] != null && mapEquals(local[key]!.data, versions.first.data)));
       }
     }
   }

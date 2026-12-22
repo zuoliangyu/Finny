@@ -18,6 +18,10 @@ String formatYuan(int cents, {bool decimals = true, bool grouping = true}) {
   return '${negative ? '-' : ''}$intPart$frac';
 }
 
+/// 带货币符号的金额，负号放在符号前：`-¥171.00`。
+String formatMoney(int cents, {bool decimals = true}) =>
+    '${cents < 0 ? '-' : ''}¥${formatYuan(cents.abs(), decimals: decimals)}';
+
 /// 图表坐标轴用的紧凑写法：950 / 1.2k / 3k。
 String formatCompact(int cents) {
   final yuan = cents / 100;
@@ -34,7 +38,8 @@ int? parseYuan(String text) {
   final cleaned = text.replaceAll(RegExp(r'[,，\s¥￥元]'), '');
   if (cleaned.isEmpty) return null;
   final match = RegExp(r'^\d+(?:\.\d{1,2})?$').firstMatch(cleaned);
-  if (match == null) return null;
+  // 万亿以上按误输入处理，避免换算成分时溢出。
+  if (match == null || cleaned.split('.').first.length > 12) return null;
   return yuanTextToCents(cleaned);
 }
 

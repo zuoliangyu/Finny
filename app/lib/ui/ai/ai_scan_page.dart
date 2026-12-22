@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:finny/core/money.dart';
 import 'package:finny/services/ai/ai_scan.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/theme/panel.dart';
 import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
 
@@ -101,8 +102,20 @@ class _AiScanPageState extends State<AiScanPage> {
   @override
   Widget build(BuildContext context) {
     final scan = _scan;
-    return PopScope(
-      canPop: !_running && !_saving,
+    final unsaved = _finished && scan != null && scan.results.isNotEmpty;
+    return PopScope<Object?>(
+      canPop: !_running && !_saving && !unsaved,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (_running || _saving) {
+          showSnack(context, _running ? '扫描还在进行，请先停止' : '正在保存，请稍候');
+          return;
+        }
+        final leave = await confirmDialog(context,
+            title: '放弃扫描结果？', content: '已识别的 ${scan!.results.length} 笔还没有保存，再次扫描可能产生费用。',
+            action: '放弃', danger: true);
+        if (leave && context.mounted) Navigator.pop(context);
+      },
       child: Scaffold(
         appBar: AppBar(title: const Text('AI 全量扫描')),
         body: SafeArea(
@@ -134,7 +147,7 @@ class _AiScanPageState extends State<AiScanPage> {
       padding: const EdgeInsets.all(16),
       children: [
         FCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700)),
+          Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           Text(scan.retrying ? '只重试失败项，保留已有结果和勾选状态。'
               : '全账本已跳过 ${scan.skipped} 笔，包含已识别、手动分类和无备注记录。'),
@@ -149,9 +162,9 @@ class _AiScanPageState extends State<AiScanPage> {
             Text('已完成 ${scan.requests - scan.inFlight} / ${scan.batchCount} 批 · 当前并发 ${scan.inFlight}'),
             if (!scan.stopped && !scan.failedRepeatedly)
               Text(scan.waitSeconds > 0 ? '接口限流，${scan.waitSeconds} 秒后继续' : _speed(scan),
-                  style: const TextStyle(fontSize: 13, color: FinnyColors.ink2)),
+                  style: context.caption),
             if (scan.concurrency < scan.config.scanConcurrency)
-              Text('本轮并发已降至 ${scan.concurrency}', style: const TextStyle(color: FinnyColors.orangeText)),
+              Text('本轮并发已降至 ${scan.concurrency}', style: TextStyle(color: context.colors.orangeText)),
             ..._failures(scan),
           ],
         ])),
@@ -190,7 +203,7 @@ class _AiScanPageState extends State<AiScanPage> {
         Padding(
           padding: const EdgeInsets.only(top: 4),
           child: SelectableText('${entry.value} 笔 · ${entry.key}',
-              style: const TextStyle(fontSize: 13, color: FinnyColors.orangeText)),
+              style: TextStyle(fontSize: 13, color: context.colors.orangeText)),
         ),
     ],
   ];
@@ -208,18 +221,18 @@ class _AiScanPageState extends State<AiScanPage> {
             if (i == 0) {
               return FCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('识别成功 ${scan.results.length} 笔',
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                 Text('建议调整 ${changes.length} 笔，分类一致 ${scan.results.length - changes.length} 笔'),
                 if (scan.failed > 0 || pending > 0)
                   Text('失败 ${scan.failed} 笔，未扫描 $pending 笔。'),
                 if (scan.failedRepeatedly || _error != null)
                   Text(_error ?? '连续 3 次识别失败，已暂停派发新批次。',
-                      style: const TextStyle(color: FinnyColors.orangeText)),
+                      style: TextStyle(color: context.colors.orangeText)),
                 ..._failures(scan),
                 if (scan.failed > 0) ...[
                   const SizedBox(height: 8),
                   Text('只重发 ${scan.failedNoteCount} 条失败备注，可能产生费用。未扫描的记录不参与重试。',
-                      style: const TextStyle(fontSize: 13, color: FinnyColors.ink2)),
+                      style: context.caption),
                   const SizedBox(height: 6),
                   OutlinedButton.icon(
                     onPressed: _saving ? null : () => _start(scan, retry: true),
@@ -229,8 +242,7 @@ class _AiScanPageState extends State<AiScanPage> {
                 ],
                 if (scan.results.isNotEmpty) ...[
                   const SizedBox(height: 10),
-                  const Text('取消勾选可保留原分类。确认后，所有成功记录都会带上 AI 标记，下次不再扫描。'
-                      '直接返回会放弃本次结果。'),
+                  const Text('取消勾选可保留原分类。确认后，所有成功记录都会带上 AI 标记，下次不再扫描。'),
                 ],
               ]));
             }

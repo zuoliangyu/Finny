@@ -1,10 +1,37 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:finny/core/period.dart';
+
+/// 备份与同步共用的账本格式。finny-3 起订阅日期不再带时区。
+const ledgerFormat = 'finny-3';
+
+/// 旧版把订阅日期存成本地零点的时间戳，换算成与时区无关的日期。
+int dayFromMillis(int ms) => dayKey(DateTime.fromMillisecondsSinceEpoch(ms));
+
+/// 就地换算一条旧版订阅记录。
+void upgradeSubscriptionDates(Map<String, Object?> row) {
+  for (final field in const ['start_date', 'next_due']) {
+    if (row[field] case final int ms) row[field] = dayFromMillis(ms);
+  }
+}
+
+/// 账本由更新的版本创建，旧程序不能打开，否则会破坏结构。
+class LedgerTooNewException implements Exception {
+  const LedgerTooNewException();
+
+  @override
+  String toString() => '账本由更新版本的 Finny 创建';
+}
 
 /// 数据库结构与默认数据。
 class FinnyDatabase {
-  static const version = 3;
+  static const version = 4;
 
-  static Future<Database> open(DatabaseFactory factory, String path) {
+  static Future<Database> open(DatabaseFactory factory, String path) async {
+    await _keepOriginal(factory, path);
     return factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
@@ -14,9 +41,24 @@ class FinnyDatabase {
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) await _migrate1to2(db);
           if (oldVersion < 3) await _migrate2to3(db);
+          if (oldVersion < 4) await _migrate3to4(db);
         },
+        onDowngrade: (_, _, _) => throw const LedgerTooNewException(),
       ),
     );
+  }
+
+  /// 升级结构前在旁边留一份原数据库。复制不成功就不升级。
+  static Future<void> _keepOriginal(DatabaseFactory factory, String path) async {
+    if (path == inMemoryDatabasePath || !await File(path).exists()) return;
+    final db = await factory.openDatabase(path, options: OpenDatabaseOptions(singleInstance: false));
+    final int old;
+    try {
+      old = await db.getVersion();
+    } finally {
+      await db.close();
+    }
+    if (old > 0 && old < version) await File(path).copy('$path.v$old.bak');
   }
 
   static Future<void> _create(Database db) async {
@@ -71,6 +113,41 @@ class FinnyDatabase {
     }
     await batch.commit(noResult: true);
     await _migrate2to3(db);
+    await _migrate3to4(db);
+  }
+
+  /// 订阅日期改为纯日期，同步基线从一行大 JSON 拆成每条记录一行。
+  static Future<void> _migrate3to4(Database db) async {
+    await db.execute('CREATE TABLE sync_rows (key TEXT PRIMARY KEY, version TEXT NOT NULL)');
+    final batch = db.batch();
+    for (final row in await db.query('subscriptions')) {
+      final dates = {'start_date': row['start_date'], 'next_due': row['next_due']};
+      upgradeSubscriptionDates(dates);
+      batch.update('subscriptions', dates, where: 'id = ?', whereArgs: [row['id']]);
+    }
+    final size = await db.rawQuery('SELECT length(document) AS n FROM sync_state WHERE id = 1');
+    if (size.isNotEmpty) {
+      // Android 单行最多读取约 2 MB，旧基线可能已经超限，只能分段取出。
+      const step = 200000;
+      final text = StringBuffer();
+      for (var at = 1; at <= (size.single['n'] as int); at += step) {
+        final part = await db.rawQuery('SELECT substr(document, ?, ?) AS s FROM sync_state WHERE id = 1', [at, step]);
+        text.write(part.single['s']);
+      }
+      try {
+        final state = jsonDecode(text.toString()) as Map<String, dynamic>;
+        final rows = state.remove('rows') as Map<String, dynamic>;
+        for (final MapEntry(:key, :value) in rows.entries) {
+          if (key.startsWith('s:') && value['d'] != null) upgradeSubscriptionDates(value['d'] as Map<String, dynamic>);
+          batch.insert('sync_rows', {'key': key, 'version': jsonEncode(value)});
+        }
+        batch.update('sync_state', {'document': jsonEncode({...state, 'revision': 0})}, where: 'id = 1');
+      } on FormatException {
+        // 基线损坏不影响账本，下次同步重新预览即可。
+        batch.delete('sync_state');
+      }
+    }
+    await batch.commit(noResult: true);
   }
 
   // 保留所有本地整数主键和外键。跨设备身份与本地自增序号独立。

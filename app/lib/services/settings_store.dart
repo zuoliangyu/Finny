@@ -16,6 +16,7 @@ class AppSettings {
     this.aiProfiles = const [],
     this.activeAiId = '',
     this.aiOnlyWhenLocalMisses = true,
+    this.vaultUnavailable = false,
   });
 
   final int startDay;
@@ -25,6 +26,9 @@ class AppSettings {
   final List<AiConfig> aiProfiles;
   final String activeAiId;
   final bool aiOnlyWhenLocalMisses;
+
+  /// 密钥库读取失败，此时的空配置不代表用户没有配置过。
+  final bool vaultUnavailable;
 
   AiConfig? get activeAi => aiProfiles.where((c) => c.id == activeAiId).firstOrNull;
   bool get aiConfigured => activeAi?.isComplete == true;
@@ -65,6 +69,7 @@ class AppSettings {
         aiProfiles: aiProfiles ?? this.aiProfiles,
         activeAiId: activeAiId ?? this.activeAiId,
         aiOnlyWhenLocalMisses: aiOnlyWhenLocalMisses ?? this.aiOnlyWhenLocalMisses,
+        vaultUnavailable: vaultUnavailable,
       );
 }
 
@@ -156,6 +161,7 @@ class DeviceSettingsStore implements SettingsStore {
       aiProfiles: profiles,
       activeAiId: activeId,
       aiOnlyWhenLocalMisses: read<bool>('ai_only_fallback') ?? true,
+      vaultUnavailable: _vaultUnavailable,
     );
   }
 

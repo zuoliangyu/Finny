@@ -53,6 +53,18 @@ class AiConfig {
   final String model;
   String get label => name.isNotEmpty ? name : model.isNotEmpty ? model : '原有配置';
 
+  Object get _identity => (
+        id, name, presetId, baseUrl, apiKey, model,
+        scanConcurrency, scanBatchSize, scanTimeoutSeconds,
+      );
+
+  /// 同步后设置会重新读取，内容没变就不算换了配置。
+  @override
+  bool operator ==(Object other) => other is AiConfig && other._identity == _identity;
+
+  @override
+  int get hashCode => _identity.hashCode;
+
   bool get isComplete =>
       baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty && model.trim().isNotEmpty;
 
@@ -209,7 +221,7 @@ class AiClassifierClient {
     final answer = reply.content.trim();
     if (answer.isEmpty) throw AiException.local('${reply.route} · 没有返回回答，请重试');
     _remember(reply.protocol);
-    return answer;
+    return reply.truncated ? '$answer\n\n（回答过长，后面的内容被截断，可以缩小问题范围再问）' : answer;
   }
 
   static const _system = '你是记账分类助手。根据用户的一句消费描述，从给定分类中选出最合适的一个，'
@@ -271,7 +283,7 @@ class AiClassifierClient {
     if (lastProtocol != AiProtocol.chat) lastProtocol = protocol;
   }
 
-  Future<({String content, String route, AiProtocol protocol})> _complete(String system, String input) async {
+  Future<({String content, String route, AiProtocol protocol, bool truncated})> _complete(String system, String input) async {
     if (!config.isComplete) throw AiException('请先填写完整的 AI 配置');
     var protocol = lastProtocol ?? config.primary;
     var response = await _send(protocol, system, input);
@@ -295,7 +307,20 @@ class AiClassifierClient {
           : '回复格式与接口协议不符';
       throw AiException.local('$route · $reason');
     }
-    return (content: content, route: route, protocol: protocol);
+    return (content: content, route: route, protocol: protocol, truncated: _truncated(body, protocol));
+  }
+
+  /// 模型是否因长度上限提前停止。
+  static bool _truncated(String body, AiProtocol protocol) {
+    final json = jsonDecode(body) as Map;
+    return switch (protocol) {
+      AiProtocol.messages => json['stop_reason'] == 'max_tokens',
+      AiProtocol.responses => json['status'] == 'incomplete',
+      AiProtocol.chat => switch (json['choices']) {
+          [{'finish_reason': 'length'}, ...] => true,
+          _ => false,
+        },
+    };
   }
 
   static Duration _retryAfter(Map<String, String> headers) {

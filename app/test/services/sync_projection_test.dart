@@ -41,8 +41,8 @@ void main() {
       'name': '牛奶',
       'amount_cents': 1500,
       'category_id': category,
-      'start_date': time,
-      'next_due': time,
+      'start_date': 20261210,
+      'next_due': 20261210,
       'created_at': time,
       'sync_id': 'sub1',
     });

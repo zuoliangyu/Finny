@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 账本未加密，不进入系统云备份。迁移请用应用内的备份或同步。 -->
     <application
+        android:allowBackup="false"
         android:label="${finnyLabel}"
         android:name="${applicationName}"
         android:icon="${finnyIcon}">

@@ -22,7 +22,7 @@ const _generic = '时间,类型,金额,币种,备注,分类\n';
 CsvSource _file(String content) => CsvSource.parse(utf8.encode(content));
 
 // 模拟原始导出中的共享字符串、稀疏列和错误的 A1 范围，不依赖用户账单。
-List<int> _kapi({String sheet = '收支账单'}) {
+List<int> _kapi({String sheet = '收支账单', String first = '12.30'}) {
   final headers = '日期,时间,类型,金额,一级分类,二级分类,标签,账户,计入收支,计入预算,所属账本,备注,分摊明细'.split(',');
   final header = [
     for (final (i, value) in headers.indexed)
@@ -45,7 +45,7 @@ List<int> _kapi({String sheet = '收支账单'}) {
         '<si><t>是</t></si><si><t>示例 &amp; 备注</t></si></sst>'))
     ..add(ArchiveFile.string('xl/worksheets/sheet2.xml',
         '<worksheet><dimension ref="A1"/><sheetData><row r="1">$header</row>'
-        '${row(2)}${row(4)}${row(5, type: '收入')}${row(6, amount: '0')}'
+        '${row(2, amount: first)}${row(4)}${row(5, type: '收入')}${row(6, amount: '0')}'
         '${row(7, budget: '否')}${row(8, split: '分摊')}</sheetData></worksheet>'));
   return ZipEncoder().encodeBytes(zip);
 }
@@ -134,6 +134,14 @@ void main() {
     expect((await service.preview(source)).entries.single.row, 4);
     expect(await service.append(preview), 0);
     expect(await service.undo((await service.latest())!), 1);
+  });
+
+  test('还原 Excel 的浮点误差，真正的三位小数仍判为无效', () async {
+    for (final (raw, cents) in [('8.6999999999999993', 870), ('1.1000000000000001', 110), ('35', 3500), ('8.705', null)]) {
+      final source = CsvSource.fromXlsx(_kapi(first: raw));
+      final preview = await service.preview(source, mapping: source.mapping);
+      expect(preview.entries.where((e) => e.row == 2).map((e) => e.cents).firstOrNull, cents, reason: raw);
+    }
   });
 
   test('不将其他 XLSX 或损坏文件当作咔皮账单', () {

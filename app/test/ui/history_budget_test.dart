@@ -226,10 +226,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(Switch).last);
     await tester.pumpAndSettle();
-    expect(find.text('累计超支 −¥2,500.00，本月可用预算 ¥-1,500.00'), findsOneWidget);
+    expect(find.text('累计超支 ¥2,500.00，本月可用预算 -¥1,500.00'), findsOneWidget);
     await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: TrendsPage(state: state)));
     await tester.pumpAndSettle();
-    expect(find.text('可用预算 ¥-1,500.00'), findsOneWidget);
+    expect(find.text('可用预算 -¥1,500.00'), findsOneWidget);
     expect(find.byType(HistoryChart), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

@@ -1,4 +1,5 @@
 import 'package:finny/core/budget_calc.dart';
+import 'package:finny/core/period.dart';
 import 'package:finny/data/database.dart';
 import 'package:finny/services/settings_store.dart';
 
@@ -69,14 +70,17 @@ void _validate(String kind, String id, _Row value) {
     case 'c':
       if (value['name'].trim().isEmpty || !const {0, 1}.contains(value['is_fallback'])) throw _invalid;
     case 's':
-      if (value['amount_cents'] <= 0 || !const {0, 1}.contains(value['auto_record'])) throw _invalid;
+      if (value['amount_cents'] <= 0 || !const {0, 1}.contains(value['auto_record']) ||
+          parseDayKey(value['start_date']) == null || parseDayKey(value['next_due']) == null) {
+        throw _invalid;
+      }
     case 't':
       if (value['amount'] <= 0) throw _invalid;
   }
 }
 
 Map<String, Map<String, dynamic>> projectLedger(Map<String, dynamic> doc) {
-  if (doc['format'] != 'finny-2' || doc['budget'] is! _Row) throw _invalid;
+  if (doc['format'] != ledgerFormat || doc['budget'] is! _Row) throw _invalid;
   final records = <String, _Row>{};
   final categories = <int, String>{};
   void add(String kind, String syncId, _Row row) {
@@ -174,7 +178,7 @@ Map<String, dynamic> materializeLedger(
   final names = _categoryNames(categoryRows);
   final categories = <String, int>{};
   final output = <String, dynamic>{
-    'format': 'finny-2',
+    'format': ledgerFormat,
     'budget': {for (final key in _columns['p']!.keys) key: records['p:budget']![key]},
   };
   final created = DateTime.now().millisecondsSinceEpoch;

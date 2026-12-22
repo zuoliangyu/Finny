@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:finny/services/sync/sync_config.dart';
 import 'package:finny/services/sync/sync_controller.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/theme/panel.dart';
 import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
 
@@ -114,28 +115,21 @@ class _SyncPageState extends State<SyncPage> {
   }
 
   Future<void> _disconnect() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('断开同步？'),
-        content: const Text('会清除此设备保存的账号、应用密码和加密口令。本机和云端的账本都会保留。请先妥善保管加密口令。'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('断开', style: TextStyle(color: FinnyColors.red)),
-          ),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      title: '断开同步？',
+      content: '会清除此设备保存的账号、应用密码和加密口令。本机和云端的账本都会保留。请先妥善保管加密口令。',
+      action: '断开',
+      danger: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _sync.disconnect();
     if (!mounted) return;
     _clearFields();
     await _load();
   }
 
-  static const _hint = TextStyle(fontSize: 13, color: FinnyColors.ink2, height: 1.6);
+  TextStyle get _hint => context.caption;
 
   Widget _field(TextEditingController controller, String label, {bool secret = false}) => Padding(
     padding: const EdgeInsets.only(top: 12),
@@ -169,18 +163,18 @@ class _SyncPageState extends State<SyncPage> {
         ),
         if (_custom) ...[
           _field(_endpoint, 'HTTPS 目录地址'),
-          if (kReleaseMode) const Text('Finny 会在此目录下创建 Finny 文件夹。', style: _hint),
+          if (kReleaseMode) Text('Finny 会在此目录下创建 Finny 文件夹。', style: _hint),
         ] else
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
             child: Text('登录坚果云官网，在「账户信息 → 安全选项 → 第三方应用管理」中为 Finny 添加应用密码。', style: _hint),
           ),
-        if (!kReleaseMode) const Text('开发版使用独立的 Finny-Dev 云端目录。', style: _hint),
+        if (!kReleaseMode) Text('开发版使用独立的 Finny-Dev 云端目录。', style: _hint),
         _field(_username, _custom ? 'WebDAV 账号' : '坚果云账号'),
         _field(_password, '应用密码', secret: true),
         _field(_passphrase, '同步加密口令（至少 12 个字符）', secret: true),
         const SizedBox(height: 10),
-        const Text('应用密码用于连接云端。请另设加密口令，各设备须使用相同口令。忘记口令将无法解密云端账本。同步凭据保存在本机系统密钥库，不随账本备份。', style: _hint),
+        Text('应用密码用于连接云端。请另设加密口令，各设备须使用相同口令。忘记口令将无法解密云端账本。同步凭据保存在本机系统密钥库，不随账本备份。', style: _hint),
       ],
     ),
   );
@@ -211,7 +205,7 @@ class _SyncPageState extends State<SyncPage> {
             ),
           ],
         ),
-        const Text('开启后会在启动、回到前台或账本变更后同步，并在前台定时重试。发生冲突时，请手动预览并选择保留的内容。', style: _hint),
+        Text('开启后会在启动、回到前台或账本变更后同步，并在前台定时重试。发生冲突时，请手动预览并选择保留的内容。', style: _hint),
       ],
     ),
   );
@@ -226,9 +220,7 @@ class _SyncPageState extends State<SyncPage> {
         canPop: !_working,
         child: Scaffold(
           appBar: AppBar(title: const Text('个人同步')),
-          body: Narrow(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          body: PageList(
               children: [
                 if (_loading)
                   const LinearProgressIndicator()
@@ -243,7 +235,7 @@ class _SyncPageState extends State<SyncPage> {
                   ),
                   const SizedBox(height: 8),
                   if (saved == null)
-                    const Text(
+                    Text(
                       '请使用自己的网盘。预览仅检查云端账本，确认后才会合并并保存配置。各设备分别上传一个加密文件，按记录版本合并。自动同步默认关闭。',
                       style: _hint,
                     ),
@@ -253,17 +245,17 @@ class _SyncPageState extends State<SyncPage> {
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(
                         _error ?? _sync.status,
-                        style: _hint.copyWith(color: _error == null ? FinnyColors.ink : FinnyColors.red),
+                        style: _hint.copyWith(color: _error == null ? context.colors.ink : context.colors.red),
                       ),
                     ),
                 ],
                 if (saved != null || _readFailed)
                   TextButton(
                     onPressed: _busy ? null : () => _run(_disconnect),
-                    child: const Text('断开同步', style: TextStyle(color: FinnyColors.red)),
+                    style: TextButton.styleFrom(foregroundColor: context.colors.red),
+                    child: const Text('断开同步'),
                   ),
               ],
-            ),
           ),
         ),
       );
@@ -288,7 +280,7 @@ class _ReviewState extends State<_Review> {
       contentPadding: EdgeInsets.zero,
       leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked),
       selected: selected,
-      title: Text(local ? '版本一' : '版本二'),
+      title: Text(item.hasOwn ? (local ? '这台设备' : '其他设备') : (local ? '版本一' : '版本二')),
       subtitle: Text(local ? item.local : item.remote),
       onTap: () => setState(() => _choices[item.key] = local),
     );
@@ -312,7 +304,7 @@ class _ReviewState extends State<_Review> {
             const Text('确认后会更新本机账本，并将合并结果加密上传至云端。'),
             if (p.conflicts.isNotEmpty) ...[
               const SizedBox(height: 14),
-              Text('请逐项选择保留的内容，剩余 $left 项', style: const TextStyle(color: FinnyColors.orangeText)),
+              Text('请逐项选择保留的内容，剩余 $left 项', style: TextStyle(color: context.colors.orangeText)),
               for (final item in p.conflicts) ...[
                 const Divider(height: 28),
                 Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700)),

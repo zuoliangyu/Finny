@@ -82,9 +82,11 @@ class BillSheet {
             continue;
           }
           final numeric = cell.getAttribute('t') == null || cell.getAttribute('t') == 'n';
-          values[column] = result.isFinny && column == 0 && line > 1 && numeric
-              ? _excelTime(text.trim(), date1904 == '1' || date1904 == 'true')
-              : text.trim();
+          values[column] = line == 1 || !numeric
+              ? text.trim()
+              : result.isFinny && column == 0
+                  ? _excelTime(text.trim(), date1904 == '1' || date1904 == 'true')
+                  : column == (result.isFinny ? 1 : 3) ? _excelAmount(text.trim()) : text.trim();
         }
         if (line == 1) {
           if (values.join(',') != expected.join(',')) throw _wrongSheet;
@@ -102,6 +104,15 @@ class BillSheet {
 
   static String _text(XmlElement cell) =>
       cell.findAllElements('t', namespaceUri: '*').map((e) => e.innerText).join();
+
+  // Excel 会把 8.7 存成 8.6999999999999993。只还原浮点误差，真正的三位小数仍判为无效。
+  static String _excelAmount(String text) {
+    final value = double.tryParse(text);
+    if (value == null || !value.isFinite || value.abs() >= 1e12) return text;
+    final cents = value * 100;
+    final rounded = cents.roundToDouble();
+    return (cents - rounded).abs() < 1e-3 ? (rounded / 100).toStringAsFixed(2) : text;
+  }
 
   // Excel 日期的小数部分是一天中的时间。按日历计算，避免时区偏移。
   static String _excelTime(String text, bool date1904) {

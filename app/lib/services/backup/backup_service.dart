@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:finny/core/budget_calc.dart';
+import 'package:finny/core/period.dart';
 import 'package:finny/data/database.dart';
 import 'package:finny/data/subscription_model.dart';
 import 'package:finny/state/app_state.dart';
@@ -15,10 +16,10 @@ import 'package:finny/services/settings_store.dart';
 
 // 导入时严格使用本机表名和列定义，备份中的字段不能作为任意 SQL 标识符。
 const _tables = ['categories', 'transactions', 'learned', 'budget_changes', 'subscriptions'];
-const _format = 'finny-2';
 const _syncTables = {'categories', 'transactions', 'subscriptions'};
 final _invalidIdChar = RegExp(r'[\s\x00-\x1f\x7f]');
-const _timestamps = {'created_at', 'updated_at', 'occurred_at', 'start_date', 'next_due'};
+const _dayFields = {'start_date', 'next_due'};
+const _timestamps = {'created_at', 'updated_at', 'occurred_at', ..._dayFields};
 typedef _Row = Map<String, Object?>;
 
 class LedgerBackup {
@@ -54,7 +55,7 @@ class BackupService {
   Future<Uint8List> _snapshot(Transaction txn) async {
     final s = state.settings;
     final content = {
-      'format': _format,
+      'format': ledgerFormat,
       'budget': {
         'startDay': s.startDay,
         'rollover': s.rollover,
@@ -69,7 +70,8 @@ class BackupService {
   Future<LedgerBackup> preview(List<int> bytes) async {
     const invalid = FormatException('备份格式不正确或数据不完整');
     final doc = jsonDecode(utf8.decode(bytes));
-    if (doc is! _Row || !const {'finny-1', _format}.contains(doc['format'])) throw invalid;
+    if (doc is! _Row || !const {'finny-1', 'finny-2', ledgerFormat}.contains(doc['format'])) throw invalid;
+    final plainDates = doc['format'] == ledgerFormat;
     final legacyHash = doc['format'] == 'finny-1' ? sha256.convert(bytes).toString() : null;
     final s = doc['budget'];
     if (s is! _Row ||
@@ -135,9 +137,15 @@ class BackupService {
           }
           if (_timestamps.contains(name)) {
             final ts = v as int;
-            if (ts < minDate || ts >= (name == 'next_due' ? maxDue : maxDate)) throw invalid;
+            if (plainDates && _dayFields.contains(name)) {
+              final day = parseDayKey(ts);
+              if (day == null || (name == 'start_date' && day.year >= 10000)) throw invalid;
+            } else if (ts < minDate || ts >= (name == 'next_due' ? maxDue : maxDate)) {
+              throw invalid;
+            }
           }
         }
+        if (!plainDates && table == 'subscriptions') upgradeSubscriptionDates(row);
         if (row['category_id'] != null && !categoryIds.contains(row['category_id'])) throw invalid;
         switch (table) {
           case 'categories':
@@ -221,6 +229,7 @@ class BackupService {
         final bytes = await _snapshot(txn);
         await _replace(txn, backup);
         await txn.delete('sync_state');
+        await txn.delete('sync_rows');
         await txn.delete('skipped_charges');
 
         // 保留一份可直接恢复的旧账本，备份写不成功则回滚覆盖。

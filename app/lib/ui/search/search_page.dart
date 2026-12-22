@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'package:finny/core/money.dart';
@@ -20,17 +22,20 @@ class SearchPage extends StatefulWidget {
 
 class _SearchPageState extends State<SearchPage> {
   final _input = TextEditingController();
-  bool _allTime = false;
+  bool _allTime = false, _byAmount = false;
   late Future<List<Txn>> _results;
 
   @override
   void initState() {
     super.initState();
     _results = _search();
+    // 编辑、删除和撤销后都重新查询。
+    widget.state.addListener(_refresh);
   }
 
   @override
   void dispose() {
+    widget.state.removeListener(_refresh);
     _input.dispose();
     super.dispose();
   }
@@ -44,17 +49,13 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  void _refresh() {
-    setState(() {
-      _results = _search();
-    });
-  }
+  void _refresh() => setState(() {
+        _results = _search();
+      });
 
-  Future<void> _edit(Txn txn) async {
-    final alerts = await showEntrySheet(context, widget.state, existing: txn);
-    if (!mounted || alerts == null) return;
+  void _setAllTime(bool value) {
+    _allTime = value;
     _refresh();
-    if (alerts.isNotEmpty) showSnack(context, alerts.join('；'));
   }
 
   String get _rangeLabel {
@@ -69,21 +70,20 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) {
     final id = widget.categoryId;
     return Scaffold(
-      appBar: AppBar(title: Text(id == null ? '查账' : '${widget.state.categoryById(id).name}明细')),
-      body: Narrow(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+      appBar: AppBar(title: Text(id == null ? '查账' : widget.state.categoryById(id).name)),
+      body: LayoutBuilder(builder: (context, box) {
+        final side = math.max(16.0, (box.maxWidth - 640) / 2);
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(side, 8, side, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               TextField(
                 controller: _input,
                 autofocus: id == null,
                 onChanged: (_) => _refresh(),
                 decoration: InputDecoration(
                   hintText: id == null ? '搜索备注、金额或分类' : '搜索备注或金额',
-                  fillColor: FinnyColors.card,
-                  prefixIcon: const Icon(Icons.search),
+                  prefixIcon: const Icon(Icons.search, size: 18),
                   suffixIcon: _input.text.isEmpty
                       ? null
                       : IconButton(
@@ -96,76 +96,72 @@ class _SearchPageState extends State<SearchPage> {
                         ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               SegmentedButton<bool>(
                 segments: [
-                  ButtonSegment(value: false, label: Text(_rangeLabel)),
+                  ButtonSegment(value: false, label: Text(_rangeLabel, overflow: TextOverflow.ellipsis)),
                   const ButtonSegment(value: true, label: Text('全部时间')),
                 ],
                 selected: {_allTime},
                 showSelectedIcon: false,
-                onSelectionChanged: (value) {
-                  _allTime = value.first;
-                  _refresh();
-                },
+                onSelectionChanged: (value) => _setAllTime(value.first),
               ),
-              Expanded(
-                child: FutureBuilder<List<Txn>>(
-                  future: _results,
-                  builder: (context, snapshot) {
-                    if (snapshot.hasError) {
-                      return Center(child: TextButton(onPressed: _refresh, child: const Text('查询失败，点击重试')));
-                    }
-                    if (!snapshot.hasData) return const SizedBox.shrink();
-                    return _list(snapshot.requireData);
-                  },
-                ),
-              ),
-            ],
+            ]),
           ),
-        ),
-      ),
+          Expanded(
+            child: FutureBuilder<List<Txn>>(
+              future: _results,
+              builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(child: TextButton(onPressed: _refresh, child: const Text('查询失败，点击重试')));
+                }
+                if (!snapshot.hasData) return const SizedBox.shrink();
+                return _list(snapshot.requireData, side);
+              },
+            ),
+          ),
+        ]);
+      }),
     );
   }
 
-  Widget _list(List<Txn> txns) {
+  Widget _list(List<Txn> found, double side) {
+    if (found.isEmpty) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('没有匹配的记录', style: TextStyle(color: context.colors.ink2)),
+          if (!_allTime) TextButton(onPressed: () => _setAllTime(true), child: const Text('搜索全部时间')),
+        ]),
+      );
+    }
+    final txns = _byAmount ? ([...found]..sort((a, b) => b.amount.compareTo(a.amount))) : found;
     final total = txns.fold<int>(0, (sum, t) => sum + t.amount);
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+        padding: EdgeInsets.fromLTRB(side + 8, 8, side, 4),
         child: Row(children: [
-          Text('${txns.length} 笔', style: const TextStyle(color: FinnyColors.ink2)),
-          const Spacer(),
-          Text('合计 ¥${formatYuan(total)}',
-              style: const TextStyle(fontWeight: FontWeight.w600).merge(numStyle)),
+          Expanded(
+            child: Text('${txns.length} 笔 · 合计 ${formatMoney(total)}',
+                style: TextStyle(fontSize: 13, color: context.colors.ink2).merge(numStyle)),
+          ),
+          TextButton.icon(
+            onPressed: () => setState(() => _byAmount = !_byAmount),
+            icon: const Icon(Icons.swap_vert, size: 16),
+            label: Text(_byAmount ? '金额最高' : '最新'),
+          ),
         ]),
       ),
       Expanded(
-        child: txns.isEmpty
-            ? const Center(child: Text('没有匹配的记录', style: TextStyle(color: FinnyColors.ink2)))
-            : FCard(
-                padding: EdgeInsets.zero,
-                child: ListView.builder(
-                  itemCount: txns.length,
-                  itemBuilder: (context, index) {
-                    final t = txns[index];
-                    final c = widget.state.categoryById(t.categoryId);
-                    final date = t.time;
-                    final hm = '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-                    return ListTile(
-                      leading: CategoryBadge(name: c.name, icon: c.icon, color: c.color),
-                      title: Row(children: [
-                        Flexible(child: Text(t.note.isEmpty ? c.name : t.note,
-                            maxLines: 1, overflow: TextOverflow.ellipsis)),
-                        if (t.classSource.aiChecked) SourceTag(t.classSource.label),
-                      ]),
-                      subtitle: Text('${date.year}/${date.month}/${date.day} $hm · ${c.name}'),
-                      trailing: Text('−¥${formatYuan(t.amount)}', style: numStyle),
-                      onTap: () => _edit(t),
-                    );
-                  },
-                ),
-              ),
+        child: ListView.builder(
+          padding: EdgeInsets.fromLTRB(side, 0, side, 24),
+          itemCount: txns.length,
+          itemBuilder: (context, i) => TxnRow(
+            txn: txns[i],
+            category: widget.state.categoryById(txns[i].categoryId),
+            showDate: true,
+            onTap: () => openEntry(context, widget.state, existing: txns[i]),
+          ),
+        ),
       ),
     ]);
   }

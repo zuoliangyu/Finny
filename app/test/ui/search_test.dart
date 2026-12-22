@@ -81,7 +81,7 @@ void main() {
       note: '周末午饭',
       amount: 1234,
       categoryId: food,
-      origin: EntryOrigin.notification,
+      origin: EntryOrigin.subscription,
       classSource: ClassSource.rule,
     );
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: EntrySheet(state: state, existing: old))));

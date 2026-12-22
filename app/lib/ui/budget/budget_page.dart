@@ -4,11 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:finny/core/budget_calc.dart';
 import 'package:finny/core/money.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/theme/panel.dart';
 import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
-
-int? _parseBudget(String value) =>
-    value.split('.').first.length > 15 ? null : parseYuan(value);
 
 class BudgetPage extends StatefulWidget {
   const BudgetPage({super.key, required this.state});
@@ -21,6 +19,7 @@ class BudgetPage extends StatefulWidget {
 class _BudgetPageState extends State<BudgetPage> {
   late final TextEditingController _amount;
   List<BudgetMonth>? _history;
+  bool _failed = false;
   int? _base;
 
   AppState get state => widget.state;
@@ -33,15 +32,20 @@ class _BudgetPageState extends State<BudgetPage> {
   }
 
   Future<void> _load({bool resetAmount = true}) async {
-    final schedule = await state.repo.budgetSchedule();
-    final base = schedule.baseFor(state.currentPeriod.key);
-    final history = await state.pastPeriods(schedule: schedule);
-    if (!mounted) return;
-    setState(() {
-      _base = base;
-      if (resetAmount) _amount.text = base == null ? '' : formatYuan(base, grouping: false);
-      _history = history;
-    });
+    try {
+      final schedule = await state.repo.budgetSchedule();
+      final base = schedule.baseFor(state.currentPeriod.key);
+      final history = await state.pastPeriods(schedule: schedule);
+      if (!mounted) return;
+      setState(() {
+        _failed = false;
+        _base = base;
+        if (resetAmount) _amount.text = base == null ? '' : formatYuan(base, grouping: false);
+        _history = history;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
   }
 
   @override
@@ -51,12 +55,17 @@ class _BudgetPageState extends State<BudgetPage> {
   }
 
   Future<void> _saveAmount() async {
-    final cents = _parseBudget(_amount.text);
+    final cents = parseYuan(_amount.text);
     if (cents == null) {
       showSnack(context, '请填写有效金额');
       return;
     }
-    await state.setBudget(cents);
+    try {
+      await state.setBudget(cents);
+    } catch (_) {
+      if (mounted) showSnack(context, '保存失败，请检查可用空间后重试');
+      return;
+    }
     await _load();
     if (mounted) showSnack(context, '已保存，从${state.currentPeriod.label}开始生效');
   }
@@ -85,7 +94,7 @@ class _BudgetPageState extends State<BudgetPage> {
                   child: TextButton(
                     style: TextButton.styleFrom(
                       padding: EdgeInsets.zero,
-                      backgroundColor: d == state.settings.startDay ? FinnyColors.greenSoft : null,
+                      backgroundColor: d == state.settings.startDay ? context.colors.accentSoft : null,
                     ),
                     onPressed: () => Navigator.pop(context, d),
                     child: Text('$d'),
@@ -113,83 +122,60 @@ class _BudgetPageState extends State<BudgetPage> {
             : 0;
         return Scaffold(
           appBar: AppBar(title: const Text('月预算')),
-          body: Narrow(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-              children: [
-                FCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('每月预算', style: TextStyle(fontSize: 13, color: FinnyColors.ink2)),
-                      Row(
-                        children: [
-                          const Text('¥', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                          Expanded(
-                            child: TextField(
-                              controller: _amount,
-                              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                              onSubmitted: (_) => _saveAmount(),
-                              style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w700).merge(numStyle),
-                              decoration: const InputDecoration(
-                                hintText: '3000',
-                                filled: false,
-                                border: InputBorder.none,
-                              ),
-                            ),
-                          ),
-                          FilledButton(
-                            onPressed: _saveAmount,
-                            style: FilledButton.styleFrom(backgroundColor: FinnyColors.green),
-                            child: const Text('保存'),
-                          ),
-                        ],
+          body: PageList(children: [
+            FCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('每月预算', style: TextStyle(fontSize: 13, color: context.colors.ink3)),
+                  Row(children: [
+                    Text('¥', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w600, color: context.colors.ink3)),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: TextField(
+                        controller: _amount,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                        onSubmitted: (_) => _saveAmount(),
+                        style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w600).merge(numStyle),
+                        decoration: plainInput.copyWith(hintText: '3000'),
                       ),
-                      Text(
-                        '修改后从${state.currentPeriod.historyLabel}开始生效，以前的月份保持原预算',
-                        style: const TextStyle(fontSize: 12, color: FinnyColors.ink3),
-                      ),
-                      if (carry != 0) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          '${carry > 0 ? '累计结余 +' : '累计超支 −'}¥${formatYuan(carry.abs())}'
-                          '，本月可用预算 ¥${formatYuan(_base! + carry)}',
-                          style: TextStyle(fontSize: 13, color: carry > 0 ? FinnyColors.green : FinnyColors.red),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                _groupTitle('规则'),
-                FCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                  child: Column(
-                    children: [
-                      _row('每月起始日', trailing: Text('${s.startDay} 号 ›', style: const TextStyle(color: FinnyColors.ink2)), onTap: _pickStartDay),
-                      const Divider(),
-                      _switch('用到 80% 时提醒', s.alertAt80, (v) => state.updateSettings(s.copyWith(alertAt80: v))),
-                      const Divider(),
-                      _switch('每日超支提醒', s.alertDailyOver, (v) => state.updateSettings(s.copyWith(alertDailyOver: v))),
-                      const Divider(),
-                      _switch('结余与超支累计顺延', s.rollover, (v) async {
-                        await state.updateSettings(s.copyWith(rollover: v));
-                        await _load(resetAmount: false);
-                      }),
-                    ],
-                  ),
-                ),
-                Row(children: [
-                  Expanded(child: _groupTitle('往月')),
-                  if (_history?.isNotEmpty == true)
-                    TextButton(onPressed: () => _editHistory(), child: const Text('批量设置')),
-                ]),
-                FCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
-                  child: _historyList(),
-                ),
-              ],
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(onPressed: _saveAmount, child: const Text('保存')),
+                  ]),
+                  Text('从${state.currentPeriod.historyLabel}开始生效，以前的月份不变', style: context.caption),
+                  if (carry != 0)
+                    Text(
+                      '${carry > 0 ? '累计结余 ' : '累计超支 '}${formatMoney(carry.abs())}'
+                      '，本月可用预算 ${formatMoney(_base! + carry)}',
+                      style: context.caption.copyWith(color: carry > 0 ? context.colors.accent : context.colors.red),
+                    ),
+                ],
+              ),
             ),
-          ),
+            const SectionTitle('规则'),
+            RowGroup(children: [
+              ListTile(
+                title: const Text('每月起始日'),
+                trailing: Text('${s.startDay} 号', style: TextStyle(fontSize: 13, color: context.colors.ink3)),
+                onTap: _pickStartDay,
+              ),
+              _switch('用到 80% 时提醒', s.alertAt80, (v) => state.updateSettings(s.copyWith(alertAt80: v))),
+              _switch('每日超支提醒', s.alertDailyOver, (v) => state.updateSettings(s.copyWith(alertDailyOver: v))),
+              _switch('结余与超支累计顺延', s.rollover, (v) async {
+                await state.updateSettings(s.copyWith(rollover: v));
+                await _load(resetAmount: false);
+              }),
+            ]),
+            SectionTitle(
+              '往月',
+              trailing: _history?.isNotEmpty == true
+                  ? TextButton(onPressed: () => _editHistory(), child: const Text('批量设置'))
+                  : null,
+            ),
+            _historyList(),
+          ]),
         );
       },
     );
@@ -197,82 +183,32 @@ class _BudgetPageState extends State<BudgetPage> {
 
   Widget _historyList() {
     final h = _history;
-    if (h == null) return const Padding(padding: EdgeInsets.all(16), child: LinearProgressIndicator());
-    if (h.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 16),
-        child: Text('还没有往月记录', style: TextStyle(color: FinnyColors.ink3)),
-      );
-    }
-    return Column(
-      children: [
-        for (var i = 0; i < h.length; i++) ...[
-          if (i > 0) const Divider(),
-          _historyRow(h[i]),
-        ],
-      ],
+    if (_failed) return TextButton(onPressed: _load, child: const Text('加载失败，点击重试'));
+    if (h == null) return const LinearProgressIndicator();
+    if (h.isEmpty) return Text('还没有往月记录', style: context.caption);
+    return RowGroup(children: [for (final month in h) _historyRow(month)]);
+  }
+
+  Widget _historyRow(BudgetMonth month) {
+    final budget = month.budget;
+    final left = budget == null ? null : budget - month.spent;
+    return ListTile(
+      onTap: () => _editHistory(month),
+      title: Text(month.period.historyLabel),
+      subtitle: Text(
+        '支出 ${formatMoney(month.spent)}${budget == null ? '' : ' / 预算 ${formatMoney(budget)}'}',
+        style: context.caption.merge(numStyle),
+      ),
+      trailing: Text(
+        left == null ? '未设预算' : '${left < 0 ? '超支' : '结余'} ${formatMoney(left.abs())}',
+        style: TextStyle(fontSize: 13, color: (left ?? 0) < 0 ? context.colors.red : context.colors.ink3)
+            .merge(numStyle),
+      ),
     );
   }
 
-  Widget _historyRow(BudgetMonth month) => InkWell(
-        onTap: () => _editHistory(month),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Row(children: [
-            Expanded(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(children: [
-                  Expanded(child: Text(month.period.historyLabel, style: const TextStyle(fontSize: 14))),
-                  Flexible(child: _diff(month.spent, month.budget)),
-                ]),
-                const SizedBox(height: 4),
-                Text(
-                  '支出 ¥${formatYuan(month.spent)}${month.budget == null ? '' : '  /  可用预算 ¥${formatYuan(month.budget!)}'}',
-                  style: const TextStyle(fontSize: 12, color: FinnyColors.ink2).merge(numStyle),
-                ),
-              ],
-            )),
-            const SizedBox(width: 12),
-            const Icon(Icons.edit_outlined, size: 16, color: FinnyColors.ink3),
-          ]),
-        ),
-      );
-
-  Widget _diff(int spent, int? budget) {
-    if (budget == null) {
-      return const Text('未设预算', textAlign: TextAlign.right, style: TextStyle(fontSize: 13, color: FinnyColors.ink3));
-    }
-    final left = budget - spent;
-    return Text(
-      left >= 0 ? '结余 ${formatYuan(left)}' : '超支 ${formatYuan(-left)}',
-      textAlign: TextAlign.right,
-      style: TextStyle(fontSize: 13, color: left >= 0 ? FinnyColors.green : FinnyColors.red).merge(numStyle),
-    );
-  }
-
-  Widget _groupTitle(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
-        child: Text(text, style: const TextStyle(fontSize: 13, color: FinnyColors.ink3)),
-      );
-
-  Widget _row(String label, {required Widget trailing, VoidCallback? onTap}) => InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Row(children: [Expanded(child: Text(label, style: const TextStyle(fontSize: 15))), trailing]),
-        ),
-      );
-
-  Widget _switch(String label, bool value, ValueChanged<bool> onChanged) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            Expanded(child: Text(label, style: const TextStyle(fontSize: 15))),
-            Switch(value: value, onChanged: onChanged, activeThumbColor: Colors.white, activeTrackColor: FinnyColors.green),
-          ],
-        ),
-      );
+  Widget _switch(String label, bool value, ValueChanged<bool> onChanged) =>
+      SwitchListTile(title: Text(label), value: value, onChanged: onChanged);
 }
 
 Future<bool> showPastBudgetDialog(BuildContext context, AppState state, {
@@ -323,7 +259,7 @@ class _PastBudgetDialogState extends State<_PastBudgetDialog> {
 
   Future<void> _save() async {
     if (_saving) return;
-    final cents = _parseBudget(_amount.text);
+    final cents = parseYuan(_amount.text);
     if (cents == null) {
       setState(() => _error = '请输入有效金额，最多两位小数');
       return;
@@ -370,7 +306,7 @@ class _PastBudgetDialogState extends State<_PastBudgetDialog> {
     final batch = widget.batch;
     final missing = widget.months.getRange(_first, _last + 1).where((m) => m.base == null).length;
     final kept = _last - _first + 1 - missing;
-    const hint = TextStyle(fontSize: 13, color: FinnyColors.ink2);
+    final hint = context.caption;
     return AlertDialog(
       scrollable: true,
       title: Text(batch ? '批量设置往月预算' : widget.months.single.period.historyLabel),
@@ -393,7 +329,7 @@ class _PastBudgetDialogState extends State<_PastBudgetDialog> {
           const SizedBox(height: 12),
           Text(batch ? '只补未设预算的 $missing 个月，保留已有或沿用预算的 $kept 个月。' : '只修改该月的基础预算。', style: hint),
           if (widget.state.settings.rollover)
-            const Text('已开启累计顺延，后续月份的可用预算会随之重算。', style: hint),
+            Text('已开启累计顺延，后续月份的可用预算会随之重算。', style: hint),
         ],
       )),
       actions: [

@@ -76,4 +76,13 @@ class SyncConfig {
   }
 
   static Future<void> clear() => _secure.delete(key: _key);
+
+  /// 便携目录复制到另一台电脑后，密钥库不会跟过去。
+  /// 账本里的设备号在这里找不到，说明这是副本，要换新的设备号，避免两台电脑写同一个云端文件。
+  static Future<bool> ownsDevice(String id) async =>
+      await _secure.read(key: 'sync_device_$id') != null ||
+      // 旧版没有登记设备号，凭据还在就是原来的设备。
+      await _secure.read(key: _key) != null;
+
+  static Future<void> rememberDevice(String id) => _secure.write(key: 'sync_device_$id', value: '1');
 }

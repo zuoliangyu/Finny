@@ -24,9 +24,7 @@ enum ClassSource {
 enum EntryOrigin {
   manual,
   imported,
-  subscription,
-  notification,
-  accessibility;
+  subscription;
 
   static EntryOrigin parse(String? name) => EntryOrigin.values.firstWhere(
         (e) => e.name == name,

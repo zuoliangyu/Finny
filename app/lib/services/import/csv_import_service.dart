@@ -4,6 +4,7 @@ import 'package:crypto/crypto.dart';
 import 'package:csv/csv.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart' show DatabaseExecutor;
 
+import 'package:finny/core/period.dart';
 import 'package:finny/data/models.dart';
 import 'package:finny/state/app_state.dart';
 import 'package:finny/services/backup/backup_service.dart';
@@ -114,11 +115,11 @@ class CsvSource {
   }
 }
 
-enum CsvDuplicate { none, inLedger, inFile }
+enum CsvDuplicate { none, inLedger, subscription, inFile }
 
 class CsvEntry {
   CsvEntry(this.row, this.syncId, this.time, this.cents, this.note, this.sourceCategory, this.duplicate)
-    : selected = duplicate != CsvDuplicate.inLedger;
+    : selected = duplicate == CsvDuplicate.none || duplicate == CsvDuplicate.inFile;
 
   final int row;
   final String syncId;
@@ -204,12 +205,17 @@ class CsvImportService {
         (ms ~/ 60000, amount, note.replaceAll(RegExp(r'\s+'), '').toLowerCase());
     final rows = await state.repo.db.query(
       'transactions',
-      columns: ['sync_id', 'occurred_at', 'amount', 'note'],
+      columns: ['sync_id', 'occurred_at', 'amount', 'note', 'origin'],
     );
+    // 订阅按应扣日零点入账，备注是订阅名，只能按同一天、同金额比对。
+    final charges = <(int, int), int>{};
     for (final r in rows) {
       final id = r['sync_id'] as String;
       if (id.startsWith(preview._prefix)) {
         ids.add(id);
+      } else if (r['origin'] == EntryOrigin.subscription.name) {
+        final k = (dayKey(DateTime.fromMillisecondsSinceEpoch(r['occurred_at'] as int)), r['amount'] as int);
+        charges[k] = (charges[k] ?? 0) + 1;
       } else {
         final k = key(r['occurred_at'] as int, r['amount'] as int, r['note'] as String);
         ledger[k] = (ledger[k] ?? 0) + 1;
@@ -271,9 +277,13 @@ class CsvImportService {
       final k = key(time.millisecondsSinceEpoch, amount, note);
       final first = seen.add(k);
       var duplicate = first ? CsvDuplicate.none : CsvDuplicate.inFile;
+      final charge = (dayKey(time), amount);
       if ((ledger[k] ?? 0) > 0) {
         ledger[k] = ledger[k]! - 1;
         duplicate = CsvDuplicate.inLedger;
+      } else if ((charges[charge] ?? 0) > 0) {
+        charges[charge] = charges[charge]! - 1;
+        duplicate = CsvDuplicate.subscription;
       }
       preview.entries.add(CsvEntry(line, syncId, time, amount, note, sourceName, duplicate));
     }

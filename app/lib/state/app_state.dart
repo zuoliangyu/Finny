@@ -190,6 +190,16 @@ class AppState extends ChangeNotifier {
     return (cents: cents, count: count, foreignCount: foreignCount);
   }
 
+  /// 启用中的人民币订阅折算到每月和每年，外币只计项数。
+  ({int monthly, int yearly, int foreignCount}) get recurringCost {
+    final active = subscriptions.where((s) => s.isActive);
+    final cny = active.where((s) => s.currency == 'CNY');
+    final monthly = cny.fold<double>(0, (sum, s) => sum + s.monthlyCents);
+    return (monthly: monthly.round(), yearly: (monthly * 12).round(), foreignCount: active.length - cny.length);
+  }
+
+  Future<List<Txn>> subscriptionCharges(int id) => _subRepo.charges(id);
+
   Future<void> saveSubscription(SubscriptionDraft draft) async {
     if (draft.id == null) {
       await _subRepo.add(draft, now: clock());
@@ -262,8 +272,11 @@ class AppState extends ChangeNotifier {
     final now = clock();
     final current = currentPeriod;
     final before = await statusFor(current);
+    final old = draft.id == null ? null : await repo.txnById(draft.id!);
     await repo.saveTxn(draft, now: now);
-    if (draft.note.trim().isNotEmpty && draft.classSource != ClassSource.fallback) {
+    // 只改旧账单的金额或时间时，不能把后来学到的分类改回去。
+    final relearn = old == null || old.categoryId != draft.categoryId || old.note != draft.note.trim();
+    if (relearn && draft.note.trim().isNotEmpty && draft.classSource != ClassSource.fallback) {
       await repo.learn(draft.note, draft.categoryId, now: now);
     }
     learned = await repo.learnedMappings();
@@ -290,8 +303,14 @@ class AppState extends ChangeNotifier {
     return alerts;
   }
 
-  Future<void> deleteTxn(int id) async {
-    await repo.deleteTxn(id);
+  Future<Map<String, Object?>?> deleteTxn(int id) async {
+    final row = await repo.deleteTxn(id);
+    await reload();
+    return row;
+  }
+
+  Future<void> restoreTxn(Map<String, Object?> row) async {
+    await repo.restoreTxn(row);
     await reload();
   }
 
@@ -304,6 +323,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> updateSettings(AppSettings next) async {
     final startDayChanged = next.startDay != settings.startDay;
+    final base = startDayChanged ? (await repo.budgetSchedule()).baseFor(currentPeriod.key) : null;
     if (identical(settings.aiProfiles, next.aiProfiles) &&
         settings.activeAiId == next.activeAiId &&
         settings.aiOnlyWhenLocalMisses == next.aiOnlyWhenLocalMisses) {
@@ -312,7 +332,11 @@ class AppState extends ChangeNotifier {
       await settingsStore.save(next);
     }
     settings = next;
-    if (startDayChanged) selectedPeriod = currentPeriod;
+    if (startDayChanged) {
+      selectedPeriod = currentPeriod;
+      // 改起始日可能让本期换成更早的月份，沿用原来的预算，不让它凭空消失。
+      if (base != null) await repo.inheritBudget(currentPeriod.key, base);
+    }
     await reload();
   }
 
@@ -385,6 +409,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> restoreLearned(LearnedMapping mapping) async {
+    await repo.restoreLearned(mapping);
+    learned = await repo.learnedMappings();
+    notifyListeners();
+  }
+
   /// 「测试连接」：用固定的一句话跑一次分类，返回结果和耗时。
   Future<String> testAi(AiConfig config) async {
     final watch = Stopwatch()..start();
@@ -418,7 +448,8 @@ class AppState extends ChangeNotifier {
 
   // ---------- 趋势 ----------
 
-  Future<TrendData> trend(TrendMode mode) async {
+  /// [month] 只影响月视图，不传时取本期。周视图始终是本周。
+  Future<TrendData> trend(TrendMode mode, {Period? month}) async {
     final now = clock();
     final today = dateOnly(now);
     late DateTime start, end, prevStart, prevEnd;
@@ -426,7 +457,8 @@ class AppState extends ChangeNotifier {
     int? budget;
     final xLabels = <int, String>{};
     final history = <HistoryBar>[];
-    final period = currentPeriod;
+    final period = mode == TrendMode.month ? month ?? currentPeriod : currentPeriod;
+    final ongoing = period == currentPeriod;
     final schedule = await repo.budgetSchedule();
 
     if (mode == TrendMode.month) {
@@ -434,7 +466,7 @@ class AppState extends ChangeNotifier {
       end = period.end;
       prevStart = period.previous.start;
       prevEnd = period.previous.end;
-      title = '本月累计支出';
+      title = ongoing ? '本月累计支出' : '${period.shortLabel}累计支出';
       final last = today.isBefore(end) ? today : end.subtract(const Duration(days: 1));
       rangeLabel = '${start.month}月${start.day}日 – ${last.month}月${last.day}日';
       final days = period.days;
@@ -448,7 +480,7 @@ class AppState extends ChangeNotifier {
       final months = await _budgetMonths(first, period.next, schedule);
       budget = months.last.budget;
       for (final m in months) {
-        history.add(HistoryBar(m.period.shortLabel, m.spent, m.budget, isCurrent: m.period == period));
+        history.add(HistoryBar(m.period.shortLabel, m.spent, m.budget, isCurrent: m.period == currentPeriod));
       }
     } else {
       start = weekStart(now);
@@ -502,7 +534,7 @@ class AppState extends ChangeNotifier {
         : previous.isEmpty
             ? 0
             : previous[(elapsed - 1).clamp(0, previous.length - 1)];
-    final projected = elapsed == 0 ? null : (sum / elapsed * days).round();
+    final projected = elapsed == 0 || !ongoing ? null : (sum / elapsed * days).round();
 
     // 分类变化：本期至今 vs 上期同样天数。
     final sameEnd = DateTime(prevStart.year, prevStart.month, prevStart.day + elapsed);

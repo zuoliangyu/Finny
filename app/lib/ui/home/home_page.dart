@@ -14,9 +14,7 @@ import 'package:finny/ui/home/budget_card.dart';
 import 'package:finny/ui/home/ledger_composer.dart';
 import 'package:finny/ui/search/search_page.dart';
 import 'package:finny/ui/settings/settings_page.dart';
-import 'package:finny/ui/subscriptions/subscription_deck.dart';
 import 'package:finny/ui/subscriptions/subscription_page.dart';
-import 'package:finny/ui/subscriptions/subscription_sheet.dart';
 import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
 import 'package:finny/ui/trends/trends_page.dart';
@@ -73,20 +71,11 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     setState(() => _busy = true);
-    final alerts = await showEntrySheet(context, state, parsed: parsed, input: text);
+    final saved = await openEntry(context, state, parsed: parsed, inPeriod: true);
     if (!mounted) return;
     setState(() => _busy = false);
-    if (alerts != null) {
-      _input.clear();
-      if (alerts.isNotEmpty) showSnack(context, alerts.join('；'));
-    }
+    if (saved) _input.clear();
     _inputFocus.requestFocus();
-  }
-
-  Future<void> _edit(Txn txn) async {
-    final alerts = await showEntrySheet(context, state, existing: txn);
-    if (!mounted || alerts == null) return;
-    if (alerts.isNotEmpty) showSnack(context, alerts.join('；'));
   }
 
   Future<void> _pickPeriod() async {
@@ -100,13 +89,10 @@ class _HomePageState extends State<HomePage> {
           for (final p in options)
             SimpleDialogOption(
               onPressed: () => Navigator.pop(context, p),
-              child: Text(
-                p.historyLabel,
-                style: TextStyle(
-                  fontWeight: p == state.selectedPeriod ? FontWeight.w700 : FontWeight.w400,
-                  color: p == state.selectedPeriod ? FinnyColors.green : FinnyColors.ink,
-                ),
-              ),
+              child: Row(children: [
+                Expanded(child: Text(p.historyLabel, style: const TextStyle(fontSize: 14))),
+                if (p == state.selectedPeriod) Icon(Icons.check, size: 18, color: context.colors.accent),
+              ]),
             ),
         ],
       ),
@@ -129,217 +115,205 @@ class _HomePageState extends State<HomePage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: state,
-      builder: (context, _) {
-        final status = state.status;
-        if (isWideWindows(context)) return _desktop(status);
-        return Scaffold(
-          body: SafeArea(
-            child: Narrow(
-              child: Stack(
-                children: [
-                  ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
-                    children: [
-                      _actionRow(),
-                      if (status != null)
-                        BudgetCard(
-                          status: status,
-                          onTap: () => _openBudget(status),
-                        ),
-                      if (state.viewingCurrent) _subscriptionSummary(),
-                      _recordsHeader(),
-                      ..._dayGroups(),
-                    ],
-                  ),
-                  const Positioned(
-                    left: 0, right: 0, bottom: 0, height: 110,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Color(0x00F3F4F1), FinnyColors.bg],
-                            stops: [0, 0.55],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(left: 12, right: 12, bottom: 16, child: _composer()),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: state,
+        builder: (context, _) {
+          final status = state.status;
+          final budget = status == null
+              ? const SizedBox.shrink()
+              : BudgetCard(status: status, onTap: () => _openBudget(status));
+          return Scaffold(
+            body: SafeArea(child: isWideWindows(context) ? _wide(budget) : _narrow(budget)),
+          );
+        },
+      );
 
-  Widget _desktop(BudgetStatus? status) {
-    return Scaffold(
-      body: Narrow(
-        maxWidth: 1280,
+  Widget _wide(Widget budget) => Narrow(
+        maxWidth: 1200,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(28, 16, 28, 16),
+          padding: const EdgeInsets.fromLTRB(28, 14, 28, 0),
           child: Column(children: [
-            Row(children: [
-              SvgPicture.asset('assets/finny.svg', width: 34, height: 34),
-              const SizedBox(width: 10),
-              const Text(kReleaseMode ? 'Finny' : 'Finny Dev',
-                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.w700,
-                      color: kReleaseMode ? FinnyColors.ink : FinnyColors.orangeText)),
-              const SizedBox(width: 18),
-              TextButton.icon(
-                onPressed: _pickPeriod,
-                icon: const Icon(Icons.calendar_today_outlined, size: 16),
-                label: Text(state.selectedPeriod.label),
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () => _open(SubscriptionListPage(state: state)),
-                icon: const Icon(Icons.event_repeat_outlined, size: 18),
-                label: const Text('订阅管理'),
-              ),
-              TextButton.icon(
-                onPressed: () => _open(TrendsPage(state: state)),
-                icon: const Icon(Icons.show_chart, size: 18),
-                label: const Text('趋势'),
-              ),
-              IconButton(
-                tooltip: '设置',
-                onPressed: () => _open(SettingsPage(state: state)),
-                icon: const Icon(Icons.settings_outlined),
-              ),
-            ]),
-            const SizedBox(height: 18),
+            _header(wide: true),
+            const SizedBox(height: 14),
             Expanded(
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(
                   flex: 4,
-                  child: ListView(primary: false, children: [
-                    if (status != null)
-                      BudgetCard(status: status, onTap: () => _openBudget(status)),
-                    if (state.viewingCurrent) _subscriptionSummary(),
-                    const SizedBox(height: 4),
-                    _composer(),
-                    if (state.viewingCurrent)
-                      SubscriptionDeck.home(
-                        state: state,
-                        onOpen: (sub) => SubscriptionSheet.showDesktop(context, state, sub),
-                      ),
-                  ]),
+                  child: ListView(
+                    primary: false,
+                    padding: const EdgeInsets.only(bottom: 24),
+                    children: [
+                      budget,
+                      _composer(),
+                      const SizedBox(height: 12),
+                      if (state.viewingCurrent) _subscriptions(),
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 24),
+                const SizedBox(width: 32),
                 Expanded(
                   flex: 5,
-                  child: ListView(children: [_recordsHeader(), ..._dayGroups()]),
+                  child: ListView(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    children: [_recordsHeader(), ..._records(wide: true)],
+                  ),
                 ),
               ]),
             ),
           ]),
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _actionRow() => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(children: [
-          SvgPicture.asset('assets/finny.svg', width: 30, height: 30),
-          if (!kReleaseMode)
-            const Text(' DEV', style: TextStyle(color: FinnyColors.orangeText, fontWeight: FontWeight.w700)),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: _pickPeriod,
-                child: Text('${state.selectedPeriod.label} ▾',
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15, color: FinnyColors.ink)),
+  Widget _narrow(Widget budget) {
+    final bg = context.colors.bg;
+    return Narrow(
+      child: Stack(children: [
+        ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 116),
+          children: [
+            _header(wide: false),
+            const SizedBox(height: 8),
+            budget,
+            if (state.viewingCurrent) _subscriptions(),
+            _recordsHeader(),
+            ..._records(wide: false),
+          ],
+        ),
+        Positioned(
+          left: 0, right: 0, bottom: 0, height: 100,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [bg.withValues(alpha: 0), bg],
+                  stops: const [0, 0.6],
+                ),
               ),
             ),
           ),
-          IconButton(
-            tooltip: '趋势',
-            onPressed: () => _open(TrendsPage(state: state)),
-            icon: const Icon(Icons.show_chart),
-          ),
-          IconButton(
-            tooltip: '设置',
-            onPressed: () => _open(SettingsPage(state: state)),
-            icon: const Icon(Icons.settings_outlined),
-          ),
-        ]),
-      );
+        ),
+        Positioned(left: 12, right: 12, bottom: 12, child: _composer()),
+      ]),
+    );
+  }
 
-  Widget _subscriptionSummary() {
-    final summary = state.subscriptionSummary;
-    final overdue = state.subscriptions.any(
-        (s) => s.isActive && s.nextDue.isBefore(state.selectedPeriod.start));
+  Widget _header({required bool wide}) {
+    final c = context.colors;
+    return Row(children: [
+      SvgPicture.asset('assets/finny.svg', width: 26, height: 26),
+      if (wide || !kReleaseMode)
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: Text(wide ? (kReleaseMode ? 'Finny' : 'Finny Dev') : 'DEV',
+              style: TextStyle(
+                fontSize: wide ? 16 : 12,
+                fontWeight: FontWeight.w600,
+                color: kReleaseMode ? c.ink : c.orangeText,
+              )),
+        ),
+      const SizedBox(width: 4),
+      Expanded(
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: _pickPeriod,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(state.selectedPeriod.label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+              const SizedBox(width: 2),
+              const Icon(Icons.expand_more, size: 18),
+            ]),
+          ),
+        ),
+      ),
+      _nav('订阅', Icons.event_repeat_outlined, SubscriptionListPage(state: state), wide),
+      _nav('趋势', Icons.show_chart, TrendsPage(state: state), wide),
+      ListenableBuilder(
+        listenable: state.sync,
+        builder: (context, _) => IconButton(
+          tooltip: state.sync.needsAttention ? '设置 · 同步需要处理' : '设置',
+          onPressed: () => _open(SettingsPage(state: state)),
+          icon: Badge(
+            isLabelVisible: state.sync.needsAttention,
+            backgroundColor: c.orange,
+            smallSize: 7,
+            child: const Icon(Icons.settings_outlined),
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  Widget _nav(String label, IconData icon, Widget page, bool wide) => wide
+      ? TextButton.icon(onPressed: () => _open(page), icon: Icon(icon, size: 18), label: Text(label))
+      : IconButton(tooltip: label, onPressed: () => _open(page), icon: Icon(icon));
+
+  /// 有待扣、逾期或临近的扣款时才出现。
+  Widget _subscriptions() {
+    final c = context.colors;
     final now = state.clock();
-    final soon = state.subscriptions.where((s) =>
-        s.isActive && s.daysUntilDue(now) >= 0 && s.daysUntilDue(now) <= 3).firstOrNull;
+    final summary = state.subscriptionSummary;
+    final overdue = state.subscriptions
+        .any((s) => s.isActive && s.nextDue.isBefore(state.selectedPeriod.start));
+    final soon = state.subscriptions.where((s) => s.isSoon(now)).firstOrNull;
     final remaining = state.status?.remaining;
     final labels = [
-      if (summary.count > 0) '待扣 ${summary.count} 笔 ¥${formatYuan(summary.cents)}',
+      if (summary.count > 0) '待扣 ${summary.count} 笔 ${formatMoney(summary.cents)}',
       if (summary.foreignCount > 0) '外币 ${summary.foreignCount} 笔待确认',
       if (overdue) '往期待处理',
     ];
     if (labels.isEmpty && soon == null) return const SizedBox.shrink();
     final days = soon?.daysUntilDue(now);
-    final reminder = soon == null ? null : '${soon.name} · ${days == 0 ? '今天' : '$days 天后'}到期';
-    final details = [
-      if (remaining != null && summary.count > 0)
-        '预留后可用 ¥${formatYuan(remaining - summary.cents)}',
-      if (reminder != null && labels.isNotEmpty) reminder,
-    ];
+    final reminder = soon == null
+        ? null
+        : '${soon.name} ${switch (days!) { 0 => '今天', 1 => '明天', _ => '$days 天后' }}扣款';
+    final left = remaining == null || summary.count == 0 ? null : remaining - summary.cents;
     return FCard(
-      padding: EdgeInsets.zero,
-      child: ListTile(
-        onTap: () => _open(SubscriptionListPage(state: state)),
-        leading: const Icon(Icons.event_repeat_outlined, color: FinnyColors.green),
-        title: Text(labels.isEmpty ? reminder! : labels.join(' · '),
-            style: const TextStyle(fontSize: 14)),
-        subtitle: details.isEmpty
-            ? null
-            : Text(details.join(' · '),
-                style: TextStyle(color: remaining != null && remaining < summary.cents
-                    ? FinnyColors.red : FinnyColors.green)),
-        trailing: const Icon(Icons.chevron_right),
-      ),
+      onTap: () => _open(SubscriptionListPage(state: state)),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+      child: Row(children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(labels.isEmpty ? reminder! : labels.join(' · '), style: const TextStyle(fontSize: 14).merge(numStyle)),
+            if (left != null)
+              Text('预留后可用 ${formatMoney(left)}',
+                  style: context.caption.merge(numStyle).copyWith(color: left < 0 ? c.red : null)),
+            if (reminder != null && labels.isNotEmpty) Text(reminder, style: context.caption),
+          ]),
+        ),
+        Icon(Icons.chevron_right, size: 18, color: c.ink3),
+      ]),
     );
   }
 
-  Widget _recordsHeader() => Row(children: [
-        const Expanded(
-          child: Text('记录明细', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-        ),
-        TextButton.icon(
-          onPressed: () => _open(SearchPage(state: state)),
-          icon: const Icon(Icons.search, size: 18),
-          label: const Text('搜索'),
-        ),
-      ]);
+  Widget _recordsHeader() => Padding(
+        padding: const EdgeInsets.only(left: 8),
+        child: Row(children: [
+          const Text('记录', style: titleStyle),
+          const SizedBox(width: 8),
+          if (state.txns.isNotEmpty) Text('${state.txns.length} 笔', style: context.caption),
+          const Spacer(),
+          IconButton(
+            tooltip: '搜索',
+            onPressed: () => _open(SearchPage(state: state)),
+            icon: const Icon(Icons.search),
+          ),
+        ]),
+      );
 
-  List<Widget> _dayGroups() {
+  List<Widget> _records({required bool wide}) {
     if (state.txns.isEmpty) {
       return [
-        const FCard(
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: 18),
-            child: Center(
-              child: Text(
-                '这个月还没有记录\n在下面输入一句话试试，例如「午饭 35」',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: FinnyColors.ink3, height: 1.7),
-              ),
-            ),
-          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 48),
+          child: Column(children: [
+            Text(state.viewingCurrent ? '本月还没有记录' : '这个月没有记录',
+                style: TextStyle(fontSize: 14, color: context.colors.ink2)),
+            const SizedBox(height: 4),
+            if (state.viewingCurrent)
+              Text(wide ? '在左侧输入「午饭 35」试试' : '在下面输入「午饭 35」试试', style: context.caption),
+          ]),
         ),
       ];
     }
@@ -349,99 +323,40 @@ class _HomePageState extends State<HomePage> {
     }
     final today = dateOnly(state.clock());
     return [
-      for (final entry in groups.entries)
-        FCard(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 6),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Text(_dayLabel(entry.key, today),
-                        style: const TextStyle(fontSize: 13, color: FinnyColors.ink2)),
-                    const Spacer(),
-                    Text(
-                      '支 ¥${formatYuan(entry.value.fold(0, (s, t) => s + t.amount))}',
-                      style: const TextStyle(fontSize: 13, color: FinnyColors.ink2).merge(numStyle),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(),
-              for (final t in entry.value) _txnRow(t),
-            ],
-          ),
+      for (final MapEntry(key: day, value: txns) in groups.entries) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
+          child: Row(children: [
+            Expanded(child: Text(_dayLabel(day, today), style: context.caption)),
+            Text(formatMoney(txns.fold(0, (sum, t) => sum + t.amount)), style: context.caption.merge(numStyle)),
+          ]),
         ),
+        const Divider(),
+        const SizedBox(height: 4),
+        for (final t in txns)
+          TxnRow(
+            txn: t,
+            category: state.categoryById(t.categoryId),
+            onTap: () => openEntry(context, state, existing: t, inPeriod: true),
+          ),
+        const SizedBox(height: 6),
+      ],
     ];
   }
 
   String _dayLabel(DateTime day, DateTime today) {
-    final diff = daysBetween(day, today);
-    final prefix = switch (diff) { 0 => '今天 ', 1 => '昨天 ', 2 => '前天 ', _ => '' };
+    final prefix = switch (daysBetween(day, today)) { 0 => '今天 · ', 1 => '昨天 · ', 2 => '前天 · ', _ => '' };
     return '$prefix${day.month}月${day.day}日 周${weekdayNames[day.weekday - 1]}';
   }
 
-  Widget _txnRow(Txn t) {
-    final c = state.categoryById(t.categoryId);
-    final title = t.note.isEmpty ? c.name : t.note;
-    final showTag = {ClassSource.history, ClassSource.keyword, ClassSource.rule}
-        .contains(t.classSource);
-    final time = '${t.time.hour.toString().padLeft(2, '0')}:${t.time.minute.toString().padLeft(2, '0')}';
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: () => _edit(t),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 9),
-        child: Row(
-          children: [
-            CategoryBadge(name: c.name, icon: c.icon, color: c.color),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 15)),
-                      ),
-                      if (t.classSource.aiChecked) SourceTag(t.classSource.label),
-                      if (t.origin == EntryOrigin.subscription)
-                        const SourceTag('订阅')
-                      else if (t.origin == EntryOrigin.imported)
-                        const SourceTag('导入')
-                      else if (showTag)
-                        SourceTag(t.classSource.label),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text('$time · ${c.name}',
-                      style: const TextStyle(fontSize: 12, color: FinnyColors.ink3)),
-                ],
-              ),
-            ),
-            Text(
-              '-${formatYuan(t.amount)}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600).merge(numStyle),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _composer() => LedgerComposer(
-    key: _composerKey,
-    state: state,
-    entry: _input,
-    focus: _inputFocus,
-    recording: _busy,
-    onRecord: _submit,
-    onMonth: _pickPeriod,
-    onSettings: () => _open(SettingsPage(state: state)),
-  );
+        key: _composerKey,
+        state: state,
+        entry: _input,
+        focus: _inputFocus,
+        recording: _busy,
+        onRecord: _submit,
+        onMonth: _pickPeriod,
+        onSettings: () => _open(SettingsPage(state: state)),
+      );
 }

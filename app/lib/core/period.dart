@@ -72,6 +72,17 @@ int daysBetween(DateTime a, DateTime b) {
 
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
+/// 与时区无关的日期，存成 20261220 这样的整数，可直接比较大小。
+int dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
+
+/// [dayKey] 的逆运算，不是真实日期时返回 null。
+DateTime? parseDayKey(int key) {
+  final year = key ~/ 10000, month = key ~/ 100 % 100, day = key % 100;
+  if (key <= 0 || year < 1 || year >= 20000) return null;
+  final date = DateTime(year, month, day);
+  return date.month == month && date.day == day ? date : null;
+}
+
 /// 周一为一周开始。
 DateTime weekStart(DateTime d) {
   final day = dateOnly(d);

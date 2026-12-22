@@ -43,19 +43,21 @@ Future<void> main() async {
     await state.init();
     runApp(FinnyApp(state: state));
   } catch (error) {
-    if (!Platform.isWindows || (kReleaseMode && isolated == null)) rethrow;
-    // 独立目录不可写时也不能回退到正式账本。
-    const edition = kReleaseMode ? '便携版' : '开发版';
+    // 任何平台打不开账本都要说明原因。独立目录不可写时也不能回退到正式账本。
+    final edition = !kReleaseMode ? '开发版' : isolated != null ? '便携版' : '';
     final hint = error is FormatException
         ? '请检查 settings.json 是否损坏。'
-        : '请确认数据目录可写、账本未被占用后重试。';
+        : error is LedgerTooNewException
+            ? '账本由更新版本的 Finny 创建，请升级后再打开。账本没有改动。'
+            : '请确认数据目录可写、账本未被占用后重试。';
     runApp(MaterialApp(
       title: 'Finny $edition',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      darkTheme: buildTheme(Brightness.dark),
       home: Scaffold(body: Center(child: Padding(
         padding: const EdgeInsets.all(28),
-        child: SelectableText('无法打开$edition数据。$hint\n\n${isolated?.path ?? '请检查 LOCALAPPDATA'}'),
+        child: SelectableText('无法打开$edition数据。$hint\n\n${isolated?.path ?? error}'),
       ))),
     ));
   }

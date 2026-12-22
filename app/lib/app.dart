@@ -15,6 +15,7 @@ class FinnyApp extends StatelessWidget {
       title: kReleaseMode ? 'Finny' : 'Finny Dev',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      darkTheme: buildTheme(Brightness.dark),
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,

@@ -6,6 +6,7 @@ import 'package:finny/core/period.dart';
 import 'package:finny/services/ai/ai_client.dart';
 import 'package:finny/services/ai/spending_summary.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/theme/panel.dart';
 import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
 
@@ -76,9 +77,10 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
     }
   }
 
+  /// 收起后回到记账，避免接着输入的账单被当成问题发出去。对话和草稿保留。
   void _collapse() {
     widget.focus.unfocus();
-    setState(() => _expanded = false);
+    _mode(false);
   }
 
   bool _sameScope(AiConfig config, Period period) =>
@@ -145,7 +147,7 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
       content: SizedBox(width: 420, child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$host · ${config.model}', style: const TextStyle(color: FinnyColors.green)),
+          Text('$host · ${config.model}', style: TextStyle(color: context.colors.accent)),
           const SizedBox(height: 10),
           Text('发送时会附上你的问题、最近 ${math.min(_turns.length, maxQuestionHistory)} 轮对话和以下汇总。'
               '不附带逐笔账单或备注。请勿在问题中输入敏感信息。切换月份或 AI 配置会清空对话。'),
@@ -159,22 +161,23 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
 
   Widget _modeButton(String label, bool ask) {
     final active = _asking == ask;
+    final c = context.colors;
     return Semantics(
       selected: active,
       button: true,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(radiusTag),
         onTap: widget.recording ? null : () => _mode(ask),
         child: Container(
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 9),
+          height: 32,
           decoration: BoxDecoration(
-            color: active ? FinnyColors.greenSoft : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
+            color: active ? c.muted : null,
+            borderRadius: BorderRadius.circular(radiusTag),
           ),
           child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-              color: active ? FinnyColors.green : FinnyColors.ink2)),
+              color: active ? c.ink : c.ink3)),
         ),
       ),
     );
@@ -186,15 +189,15 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: mine ? FinnyColors.greenSoft : FinnyColors.bg,
-        borderRadius: BorderRadius.circular(14),
+        color: mine ? context.colors.accentSoft : context.colors.muted,
+        borderRadius: BorderRadius.circular(radiusControl),
       ),
-      child: SelectableText(text, style: const TextStyle(fontSize: 14, height: 1.55, color: FinnyColors.ink)),
+      child: SelectableText(text, style: TextStyle(fontSize: 14, height: 1.55, color: context.colors.ink)),
     ),
   );
 
   Widget _suggestion(String text) => InkWell(
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(radiusControl),
     onTap: () {
       _question.text = text;
       widget.focus.requestFocus();
@@ -202,9 +205,9 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
       child: Row(children: [
-        const Icon(Icons.arrow_outward_rounded, size: 16, color: FinnyColors.green),
+        Icon(Icons.arrow_outward_rounded, size: 16, color: context.colors.ink3),
         const SizedBox(width: 8),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 14, color: FinnyColors.ink))),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 14))),
       ]),
     ),
   );
@@ -232,7 +235,7 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
           TextButton(onPressed: widget.onSettings, child: const Text('前往设置')),
         ] else ...[
           if (_turns.isEmpty && _pending == null && _error == null) ...[
-            const Text('想了解哪些开销？', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const Text('想了解哪些开销？', style: titleStyle),
             const SizedBox(height: 6),
             _suggestion('这期钱主要花在哪儿了？'),
             _suggestion('和上期相比，哪些开销变化最大？'),
@@ -244,14 +247,14 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
             _bubble(_pending!, mine: true),
             const LinearProgressIndicator(),
           ],
-          if (_error != null) Text(_error!, style: const TextStyle(color: FinnyColors.red)),
+          if (_error != null) Text(_error!, style: TextStyle(color: context.colors.red)),
         ],
       ]),
     )),
     if (_configured) Padding(
       padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
       child: Text('发送至 ${Uri.tryParse(widget.config!.baseUrl)?.host ?? ''} · 问题、近期对话和汇总',
-          overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: FinnyColors.ink2)),
+          overflow: TextOverflow.ellipsis, style: context.caption),
     ),
     const Divider(height: 1),
   ]));
@@ -263,26 +266,30 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
     final room = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom;
     final height = desktop ? 330.0 : (room - 144).clamp(118.0, 396.0);
     final busy = _asking ? _pending != null : widget.recording;
-    return GestureDetector(
+    final c = context.colors;
+    final composer = GestureDetector(
       onVerticalDragEnd: desktop ? null : (event) {
         final speed = event.primaryVelocity ?? 0;
         if (speed < 0) _mode(true);
         if (speed > 0) _collapse();
       },
       child: Material(
-        color: FinnyColors.card,
-        elevation: 8,
-        shadowColor: const Color(0x26000000),
-        borderRadius: BorderRadius.circular(24),
+        color: c.surface,
+        elevation: desktop ? 0 : 6,
+        shadowColor: const Color(0x33000000),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radiusCard),
+          side: BorderSide(color: c.line),
+        ),
         clipBehavior: Clip.antiAlias,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 4, 8, 6),
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (!desktop && !_expanded)
               InkWell(
                 onTap: () => _mode(true),
-                child: const SizedBox(width: 64, height: 20,
-                    child: Icon(Icons.keyboard_arrow_up_rounded, size: 20, color: FinnyColors.ink2)),
+                child: SizedBox(width: 64, height: 18,
+                    child: Icon(Icons.keyboard_arrow_up_rounded, size: 18, color: c.ink3)),
               ),
             if (_expanded) _panel(height),
             Row(children: [
@@ -298,19 +305,15 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
                 textInputAction: _asking ? TextInputAction.send : TextInputAction.done,
                 onSubmitted: (_) => _asking ? _send() : widget.onRecord(),
                 style: const TextStyle(fontSize: 15),
-                decoration: InputDecoration(
-                  hintText: _asking ? '问问本期消费…' : '记一笔，例如：午饭 35',
-                  hintStyle: const TextStyle(color: FinnyColors.ink3),
-                  filled: false, border: InputBorder.none,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                ),
+                decoration: plainInput.copyWith(
+                    hintText: _asking ? '问问本期消费…' : '记一笔，例如：午饭 35'),
               )),
               const SizedBox(width: 4),
               IconButton.filled(
                 tooltip: _asking ? '发送问题' : '记一笔',
                 onPressed: busy ? null : _asking ? _send : widget.onRecord,
-                style: IconButton.styleFrom(backgroundColor: FinnyColors.green, foregroundColor: Colors.white),
-                icon: busy
+                style: IconButton.styleFrom(backgroundColor: c.accent, foregroundColor: c.onAccent),
+                icon: _asking && busy
                     ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
                     : Icon(_asking ? Icons.arrow_upward_rounded : Icons.add),
               ),
@@ -318,6 +321,14 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
           ]),
         ),
       ),
+    );
+    // 返回键先收起对话，再退出应用。
+    return PopScope<Object?>(
+      canPop: !_expanded,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _collapse();
+      },
+      child: composer,
     );
   }
 }
