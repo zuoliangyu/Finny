@@ -1,8 +1,6 @@
 @TestOn('vm')
 library;
 
-import 'dart:io' show Platform;
-
 import 'package:finny/app.dart';
 import 'package:finny/core/period.dart';
 import 'package:finny/data/database.dart';
@@ -90,7 +88,7 @@ void main() {
     }
     expect(find.text('扣款日历'), findsNothing);
     expect(find.text('待确认 2'), findsOneWidget);
-  }, skip: !Platform.isWindows);
+  });
 
   testWidgets('扣款后从预留转入已花，外币不混入人民币', (tester) async {
     resize(tester, const Size(360, 800));

@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:finny/core/period.dart';
 import 'package:finny/services/ai/ai_client.dart';
+import 'package:finny/services/vault.dart';
 
 class AppSettings {
   const AppSettings({
@@ -84,7 +84,6 @@ class DeviceSettingsStore implements SettingsStore {
   DeviceSettingsStore({this.settingsFile});
 
   final File? settingsFile;
-  static const _secure = FlutterSecureStorage();
   static const _legacyKey = 'ai_api_key';
   static const _profilesKey = 'ai_profiles_v1';
   bool _vaultUnavailable = false;
@@ -126,7 +125,7 @@ class DeviceSettingsStore implements SettingsStore {
     var activeId = '';
     var profiles = const <AiConfig>[];
     try {
-      final raw = await _secure.read(key: _profilesKey);
+      final raw = await vault.read(key: _profilesKey);
       if (raw != null) {
         final stored = jsonDecode(raw) as Map;
         activeId = stored['active'] as String;
@@ -141,7 +140,7 @@ class DeviceSettingsStore implements SettingsStore {
         // 首次读取旧版单配置，不在启动时改写用户的密钥库。
         final url = read<String>('ai_base_url') ?? '';
         final model = read<String>('ai_model') ?? '';
-        final key = await _secure.read(key: _legacyKey) ?? '';
+        final key = await vault.read(key: _legacyKey) ?? '';
         if (url.isNotEmpty || model.isNotEmpty || key.isNotEmpty) {
           final old = AiConfig(baseUrl: url, model: model, apiKey: key);
           profiles = [old];
@@ -185,7 +184,7 @@ class DeviceSettingsStore implements SettingsStore {
     }
     // 地址、Key 和当前选择一起保存，避免切换时将旧密钥配给新地址。
     if (!_vaultUnavailable) {
-      await _secure.write(key: _profilesKey, value: jsonEncode({
+      await vault.write(key: _profilesKey, value: jsonEncode({
         'active': s.activeAiId,
         'profiles': [
           for (final c in s.aiProfiles)
@@ -195,7 +194,7 @@ class DeviceSettingsStore implements SettingsStore {
               'scanTimeoutSeconds': c.scanTimeoutSeconds},
         ],
       }));
-      await _secure.delete(key: _legacyKey);
+      await vault.delete(key: _legacyKey);
     }
     final file = settingsFile;
     if (file != null) {

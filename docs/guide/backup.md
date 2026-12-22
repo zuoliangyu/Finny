@@ -14,7 +14,7 @@
 
 新版本首次打开旧账本时会升级数据库，并先在同一目录保留原文件，例如 `finny.db.v3.bak`。确认升级后的账本无误，可自行删除。该文件与账本一样未加密。
 
-升级后的账本不能再用旧版本打开。新版本遇到由更新版本创建的账本时会提示升级，不改动账本。Android 版不参与系统云备份，换手机请使用备份文件或个人同步。
+升级后的账本不能再用旧版本打开。新版本遇到由更新版本创建的账本时会提示升级，不改动账本。Android 和 iOS 版的账本不进入系统云备份，换手机请使用备份文件或个人同步。卸载应用会删除账本，请先导出备份。
 
 ## 数据位置
 
@@ -23,4 +23,8 @@
 | Windows 开发版（Debug / Profile） | `%LOCALAPPDATA%\Finny-Dev\` |
 | Windows 安装版（Release） | `%APPDATA%\com.finny\finny\` |
 | Windows 便携版 | `finny.exe` 同级的 `UserData\` |
-| Android | 应用私有数据目录（无 root 无法直接访问） |
+| macOS | `~/Library/Containers/com.finny.finny/Data/Library/Application Support/com.finny.finny/` |
+| Linux | `~/.local/share/com.finny.finny/` |
+| Android、iOS | 应用私有数据目录，无法直接访问 |
+
+macOS 和 Linux 开发版的目录名为 `com.finny.finny.dev`。桌面版可在设置页底部查看当前数据目录。

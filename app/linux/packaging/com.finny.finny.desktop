@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Finny
+Comment=极简个人支出记账本
+Exec=/opt/finny/finny
+Icon=com.finny.finny
+Terminal=false
+Categories=Office;Finance;
+StartupWMClass=com.finny.finny

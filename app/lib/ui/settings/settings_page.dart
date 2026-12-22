@@ -55,9 +55,9 @@ class SettingsPage extends StatelessWidget {
                 ),
                 if (s.aiConfigured) _link(context, 'AI 全量扫描', AiScanPage(state: state)),
               ]),
-              if (Platform.isWindows && store is DeviceSettingsStore)
+              if (isDesktop && store is DeviceSettingsStore)
                 SelectableText(
-                  '${!kReleaseMode ? '开发版' : store.settingsFile == null ? '安装版' : '便携版'} · 数据目录\n'
+                  '${!kReleaseMode ? '开发版 · ' : !Platform.isWindows ? '' : store.settingsFile == null ? '安装版 · ' : '便携版 · '}数据目录\n'
                   '${File(state.repo.db.path).parent.path}',
                   style: context.caption,
                 ),

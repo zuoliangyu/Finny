@@ -1,6 +1,6 @@
 # Finny
 
-极简个人支出记账本，支持 Windows 桌面和 Android。账本保存在本机，不配置 AI 也能记账。调用 AI 分类时，消费描述和分类名会发送至你指定的服务。主动使用「问 AI」时发送问题、近期对话和本地消费汇总。
+极简个人支出记账本，支持 Windows、macOS、Linux、Android 和 iOS。账本保存在本机，不配置 AI 也能记账。调用 AI 分类时，消费描述和分类名会发送至你指定的服务。主动使用「问 AI」时发送问题、近期对话和本地消费汇总。
 
 ## 功能
 
@@ -24,16 +24,28 @@
 - Flutter 3.50+（`E:\path\flutter` 或系统 PATH 里）
 - Android 需要 Android SDK 和 JDK 17
 - Windows 开发需要 Visual Studio 的「使用 C++ 的桌面开发」工作负载及 x64 运行库；打包另需 NSIS 3
+- macOS 和 iOS 需要在 Mac 上安装 Xcode
+- Linux 需要 clang、CMake、Ninja、GTK 3 和 libsecret 开发包，安装命令见[开发说明](docs/development.md)
 
 ### 开发与构建
 
-在仓库根目录打开 PowerShell，执行 `.\scripts\menu.ps1`，按菜单选择平台和操作。也可直接使用快捷命令：
+Windows 和 Android 在仓库根目录打开 PowerShell，执行 `.\scripts\menu.ps1`，按菜单选择平台和操作。也可直接使用快捷命令：
 
 | 目标 | 开发运行 | 构建发布版 |
 |---|---|---|
 | Windows | `.\scripts\menu.ps1 -Windows -Run` 或 `.\scripts\menu.ps1 -Run` | `.\scripts\menu.ps1 -Windows` |
 | Android | `.\scripts\menu.ps1 -Android -Run` | `.\scripts\menu.ps1 -Android` |
 | 两端 | 分别启动 | `.\scripts\menu.ps1 -All` |
+
+macOS、Linux 和 iOS 使用 `scripts/build.sh`：
+
+| 目标 | 开发运行 | 构建发布版 |
+|---|---|---|
+| macOS | `bash scripts/build.sh run` | `bash scripts/build.sh macos` |
+| Linux | `bash scripts/build.sh run` | `bash scripts/build.sh linux` |
+| iOS | `bash scripts/build.sh run -d <设备号>` | `bash scripts/build.sh ios`（未签名） |
+
+没有 Mac 时，可在 GitHub Actions 的「构建」工作流中下载 macOS 和 iOS 产物。
 
 ### 运行测试
 
@@ -62,6 +74,6 @@ Finny/
 ├── app/              # Flutter 项目（lib/ 分层结构见 docs/development.md）
 ├── docs/             # 使用文档、开发说明与界面原型
 ├── rules/            # 识别规则（JSON + 签名）
-├── scripts/menu.ps1  # Windows / Android 开发与构建菜单
+├── scripts/          # menu.ps1（Windows / Android）与 build.sh（macOS / Linux / iOS）
 └── README.md
 ```

@@ -123,7 +123,7 @@ class _HomePageState extends State<HomePage> {
               ? const SizedBox.shrink()
               : BudgetCard(status: status, onTap: () => _openBudget(status));
           return Scaffold(
-            body: SafeArea(child: isWideWindows(context) ? _wide(budget) : _narrow(budget)),
+            body: SafeArea(child: isWide(context) ? _wide(budget) : _narrow(budget)),
           );
         },
       );

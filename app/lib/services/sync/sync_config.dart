@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:finny/services/vault.dart';
 
 /// 同步凭据只保存在系统密钥库，不参与账本导出。
 class SyncConfig {
@@ -14,7 +14,6 @@ class SyncConfig {
 
   static const jianguoyun = 'https://dav.jianguoyun.com/dav/';
   static const _key = 'webdav_sync_config';
-  static const _secure = FlutterSecureStorage();
 
   final String endpoint;
   final String username;
@@ -44,7 +43,7 @@ class SyncConfig {
   Future<void> save() async {
     final error = validationError;
     if (error != null) throw FormatException(error);
-    await _secure.write(
+    await vault.write(
       key: _key,
       value: jsonEncode({
         'endpoint': endpoint,
@@ -57,7 +56,7 @@ class SyncConfig {
   }
 
   static Future<SyncConfig?> load() async {
-    final raw = await _secure.read(key: _key);
+    final raw = await vault.read(key: _key);
     if (raw == null) return null;
     try {
       final data = jsonDecode(raw);
@@ -75,14 +74,14 @@ class SyncConfig {
     throw const FormatException('同步配置无效');
   }
 
-  static Future<void> clear() => _secure.delete(key: _key);
+  static Future<void> clear() => vault.delete(key: _key);
 
   /// 便携目录复制到另一台电脑后，密钥库不会跟过去。
   /// 账本里的设备号在这里找不到，说明这是副本，要换新的设备号，避免两台电脑写同一个云端文件。
   static Future<bool> ownsDevice(String id) async =>
-      await _secure.read(key: 'sync_device_$id') != null ||
+      await vault.read(key: 'sync_device_$id') != null ||
       // 旧版没有登记设备号，凭据还在就是原来的设备。
-      await _secure.read(key: _key) != null;
+      await vault.read(key: _key) != null;
 
-  static Future<void> rememberDevice(String id) => _secure.write(key: 'sync_device_$id', value: '1');
+  static Future<void> rememberDevice(String id) => vault.write(key: 'sync_device_$id', value: '1');
 }

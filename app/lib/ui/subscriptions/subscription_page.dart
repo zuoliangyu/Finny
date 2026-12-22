@@ -31,7 +31,7 @@ class _SubscriptionListPageState extends State<SubscriptionListPage> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: state,
         builder: (context, _) {
-          final wide = isWideWindows(context);
+          final wide = isWide(context);
           return Scaffold(
             appBar: AppBar(
               title: const Text('订阅'),

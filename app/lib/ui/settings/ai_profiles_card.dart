@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -55,7 +56,9 @@ class _AiProfilesCardState extends State<AiProfilesCard> {
             ListTile(
               title: Text(s.vaultUnavailable ? '无法读取本机密钥库' : '未启用'),
               subtitle: Text(s.vaultUnavailable
-                  ? '已有的 AI 配置没有丢失，请重启应用后再试'
+                  ? Platform.isLinux
+                      ? '请确认 GNOME Keyring 或 KWallet 已运行并解锁，再重启应用'
+                      : '已有的 AI 配置没有丢失，请重启应用后再试'
                   : '只用本地分类也能记账，添加后可自动分类和提问'),
             )
           else ...[

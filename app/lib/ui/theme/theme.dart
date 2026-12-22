@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 
 /// 语义色板。中性灰负责层次，绿色是唯一强调色，红橙只表示超支和待处理。
@@ -83,8 +85,17 @@ const radiusTag = 6.0;
 const radiusControl = 8.0;
 const radiusCard = 12.0;
 
-const fontFamily = 'Segoe UI';
-const fontFallback = ['Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC'];
+/// 各平台的系统字体。为空时按 [fontFallback] 依次查找。
+final fontFamily = Platform.isWindows
+    ? 'Segoe UI'
+    : Platform.isMacOS
+        ? '.AppleSystemUIFont'
+        : Platform.isIOS ? 'CupertinoSystemText' : null;
+const fontFallback = [
+  'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC',
+  // Linux 先用桌面自带的西文字体，中文再落到思源黑体或文泉驿。
+  'Ubuntu', 'Cantarell', 'Noto Sans', 'DejaVu Sans', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei',
+];
 
 /// 数字用等宽数字，金额上下对齐。
 const numStyle = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
@@ -108,7 +119,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
     error: c.red,
   );
   final control = RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusControl));
-  const buttonText = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, fontFamily: fontFamily, fontFamilyFallback: fontFallback);
+  final buttonText = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, fontFamily: fontFamily, fontFamilyFallback: fontFallback);
   const buttonPadding = EdgeInsets.symmetric(horizontal: 14, vertical: 10);
   OutlineInputBorder border(Color color, [double width = 1]) => OutlineInputBorder(
         borderRadius: BorderRadius.circular(radiusControl),
@@ -179,7 +190,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
       style: ButtonStyle(
         shape: WidgetStatePropertyAll(control),
         side: WidgetStatePropertyAll(BorderSide(color: c.line)),
-        textStyle: const WidgetStatePropertyAll(buttonText),
+        textStyle: WidgetStatePropertyAll(buttonText),
         backgroundColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.selected) ? c.muted : c.surface),
         foregroundColor: WidgetStateProperty.resolveWith(

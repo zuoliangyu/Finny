@@ -5,12 +5,17 @@ import 'package:finny/ui/theme/widgets.dart';
 
 /// 宽屏用居中对话框，窄屏用底部面板。
 Future<T?> showPanel<T>(BuildContext context, WidgetBuilder builder) {
-  if (isWideWindows(context)) {
+  if (isWide(context)) {
     return showDialog<T>(
       context: context,
       builder: (context) => Dialog(
         clipBehavior: Clip.antiAlias,
-        child: SizedBox(width: 480, child: builder(context)),
+        // 对话框不贴底边，不需要再给平板的手势条留空。
+        child: MediaQuery.removePadding(
+          context: context,
+          removeBottom: true,
+          child: SizedBox(width: 480, child: Builder(builder: builder)),
+        ),
       ),
     );
   }

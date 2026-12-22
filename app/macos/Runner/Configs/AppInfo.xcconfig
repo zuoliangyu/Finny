@@ -1,0 +1,10 @@
+// 正式版的名称和标识。开发版（Debug、Profile）在 project.pbxproj 的 Runner 目标中覆盖。
+
+// 应用名称，也是菜单栏和窗口标题
+PRODUCT_NAME = Finny
+
+// 应用标识，决定账本和设置所在的容器目录
+PRODUCT_BUNDLE_IDENTIFIER = com.finny.finny
+
+// 「关于」窗口中的版权信息
+PRODUCT_COPYRIGHT = Copyright © 2026 Finny

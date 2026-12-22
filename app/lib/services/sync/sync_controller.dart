@@ -132,6 +132,9 @@ class SyncController extends ChangeNotifier {
       }
       _schedule();
     } catch (_) {
+      // 从没连接过的不提醒，Linux 上没有密钥库服务也能正常记账。
+      final connectedBefore = await _baseline(_db).then((row) => row != null, onError: (_) => true);
+      if (_disposed || !connectedBefore) return;
       needsAttention = true;
       _show('无法读取本机同步配置，请检查密钥库和账本');
     }

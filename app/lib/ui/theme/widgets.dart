@@ -7,8 +7,13 @@ import 'package:finny/core/money.dart';
 import 'package:finny/data/models.dart';
 import 'package:finny/ui/theme/theme.dart';
 
-bool isWideWindows(BuildContext context) =>
-    Platform.isWindows && MediaQuery.sizeOf(context).width >= 900;
+final isDesktop = Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+/// 双栏布局。手机横屏虽然够宽但太矮，只有平板和桌面使用。
+bool isWide(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return size.width >= 900 && (isDesktop || size.shortestSide >= 600);
+}
 
 /// 细边框容器，不用阴影。
 class FCard extends StatelessWidget {

@@ -70,7 +70,7 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
       _asking = ask;
       _expanded = ask;
     });
-    if (ask && isWideWindows(context)) {
+    if (ask && isWide(context)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _expanded) Scrollable.ensureVisible(context, alignment: 0.45);
       });
@@ -262,20 +262,20 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final desktop = isWideWindows(context);
+    final wide = isWide(context);
     final room = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom;
-    final height = desktop ? 330.0 : (room - 144).clamp(118.0, 396.0);
+    final height = wide ? 330.0 : (room - 144).clamp(118.0, 396.0);
     final busy = _asking ? _pending != null : widget.recording;
     final c = context.colors;
     final composer = GestureDetector(
-      onVerticalDragEnd: desktop ? null : (event) {
+      onVerticalDragEnd: wide ? null : (event) {
         final speed = event.primaryVelocity ?? 0;
         if (speed < 0) _mode(true);
         if (speed > 0) _collapse();
       },
       child: Material(
         color: c.surface,
-        elevation: desktop ? 0 : 6,
+        elevation: wide ? 0 : 6,
         shadowColor: const Color(0x33000000),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusCard),
@@ -285,7 +285,7 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
         child: Padding(
           padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (!desktop && !_expanded)
+            if (!wide && !_expanded)
               InkWell(
                 onTap: () => _mode(true),
                 child: SizedBox(width: 64, height: 18,
@@ -299,7 +299,8 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
               Expanded(child: TextField(
                 controller: _asking ? _question : widget.entry,
                 focusNode: widget.focus,
-                autofocus: desktop,
+                // 触屏设备打开应用时不自动弹出键盘。
+                autofocus: wide && isDesktop,
                 readOnly: busy,
                 onTap: _asking && !_expanded ? () => _mode(true) : null,
                 textInputAction: _asking ? TextInputAction.send : TextInputAction.done,
