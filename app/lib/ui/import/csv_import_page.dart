@@ -7,6 +7,7 @@ import 'package:finny/core/money.dart';
 import 'package:finny/services/import/csv_import_service.dart';
 import 'package:finny/state/app_state.dart';
 import 'package:finny/ui/search/search_page.dart';
+import 'package:finny/ui/theme/panel.dart';
 import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
 
@@ -28,6 +29,9 @@ class _CsvImportPageState extends State<CsvImportPage> {
   bool _confirmed = false;
   bool _onlyDuplicates = false;
   CsvPreview? _preview;
+
+  /// 用户改过列、分类或勾选，离开前要确认。
+  bool _touched = false;
 
   @override
   void initState() {
@@ -104,6 +108,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
     _mapping = source.mapping;
     _confirmed = false;
     _onlyDuplicates = false;
+    _touched = false;
     _preview = null;
     if (source.isBeeCount || source.isKapi || source.isFinny) await _load();
   }
@@ -145,6 +150,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
     final added = await _service.append(preview);
     _source = null;
     _preview = null;
+    _touched = false;
     _latest = await _service.latest();
     if (mounted) showSnack(context, '已新增 $added 笔支出');
   }
@@ -168,8 +174,14 @@ class _CsvImportPageState extends State<CsvImportPage> {
     final preview = _preview;
     final entries = preview?.entries ?? const <CsvEntry>[];
     final visible = _onlyDuplicates ? entries.where((e) => e.duplicate != CsvDuplicate.none).toList() : entries;
-    return PopScope(
+    return DirtyGuard(
+      dirty: !_busy && _touched,
+      title: '放弃这次导入？',
+      child: PopScope<Object?>(
       canPop: !_busy,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _busy) showSnack(context, '正在处理，请稍候');
+      },
       child: Scaffold(
         appBar: AppBar(title: const Text('导入账单')),
         body: SafeArea(
@@ -212,6 +224,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -267,6 +280,7 @@ class _CsvImportPageState extends State<CsvImportPage> {
                           source.mapping.containsKey(field)
                       ? null
                       : (id) => setState(() {
+                          _touched = true;
                           _confirmed = false;
                           if (id < 0) {
                             _mapping.remove(field);
@@ -309,7 +323,10 @@ class _CsvImportPageState extends State<CsvImportPage> {
                 for (final entry in preview.categories.entries)
                   _dropdown(entry.key.isEmpty ? '无分类' : entry.key, entry.value, {
                     for (final c in widget.state.categories) c.id: c.name,
-                  }, (id) => setState(() => preview.selectCategory(entry.key, id))),
+                  }, (id) => setState(() {
+                    _touched = true;
+                    preview.selectCategory(entry.key, id);
+                  })),
               ],
             ),
           ),
@@ -381,7 +398,10 @@ class _CsvImportPageState extends State<CsvImportPage> {
     };
     return CheckboxListTile(
       value: item.selected,
-      onChanged: (checked) => setState(() => item.selected = checked == true),
+      onChanged: (checked) => setState(() {
+        _touched = true;
+        item.selected = checked == true;
+      }),
       title: Text('¥${formatYuan(item.cents)}  ${item.note.isEmpty ? category.name : item.note}'),
       subtitle: Text('第 ${item.row} 行 · ${category.name}$warning\n$time'),
     );

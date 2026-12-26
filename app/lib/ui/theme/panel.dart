@@ -40,6 +40,7 @@ class PanelFrame extends StatelessWidget {
     this.trailing,
     this.error,
     this.dirty = false,
+    this.dirtyTitle = '放弃修改？',
   });
 
   final String title;
@@ -48,10 +49,12 @@ class PanelFrame extends StatelessWidget {
   final Widget? trailing;
   final String? error;
   final bool dirty;
+  final String dirtyTitle;
 
   @override
   Widget build(BuildContext context) => DirtyGuard(
         dirty: dirty,
+        title: dirtyTitle,
         child: Padding(
           padding: EdgeInsets.only(
               bottom: MediaQuery.viewInsetsOf(context).bottom + MediaQuery.paddingOf(context).bottom),
@@ -94,16 +97,18 @@ class PanelFrame extends StatelessWidget {
 
 /// 有未保存的修改时，点空白处或按返回键先确认。
 class DirtyGuard extends StatelessWidget {
-  const DirtyGuard({super.key, required this.dirty, required this.child});
+  const DirtyGuard({super.key, required this.dirty, this.title = '放弃修改？', required this.child});
   final bool dirty;
+  final String title;
   final Widget child;
 
   @override
   Widget build(BuildContext context) => PopScope<Object?>(
         canPop: !dirty,
         onPopInvokedWithResult: (didPop, _) async {
-          if (didPop) return;
-          final leave = await confirmDialog(context, title: '放弃修改？', action: '放弃', danger: true);
+          // 同一页面的其他拦截也会触发这里。
+          if (didPop || !dirty) return;
+          final leave = await confirmDialog(context, title: title, action: '放弃', danger: true);
           if (leave && context.mounted) Navigator.pop(context);
         },
         child: child,

@@ -15,10 +15,13 @@ class LedgerComposer extends StatefulWidget {
   LedgerComposer({
     super.key, required this.state, required this.entry, required this.focus,
     required this.recording, required this.onRecord, required this.onMonth, required this.onSettings,
-    this.clientFactory,
+    this.available, this.clientFactory,
   }) : period = state.selectedPeriod, config = state.settings.activeAi;
 
   final AppState state;
+
+  /// 窄屏上整个输入栏最多能占的高度，已扣除键盘。
+  final double? available;
   final Period period;
   final AiConfig? config;
   final TextEditingController entry;
@@ -251,7 +254,7 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
         ],
       ]),
     )),
-    if (_configured) Padding(
+    if (_configured && height >= 118) Padding(
       padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
       child: Text('发送至 ${Uri.tryParse(widget.config!.baseUrl)?.host ?? ''} · 问题、近期对话和汇总',
           overflow: TextOverflow.ellipsis, style: context.caption),
@@ -263,8 +266,10 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
   Widget build(BuildContext context) {
     super.build(context);
     final wide = isWide(context);
-    final room = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom;
-    final height = wide ? 330.0 : (room - 144).clamp(118.0, 396.0);
+    final field = math.max(48.0, MediaQuery.textScalerOf(context).scale(15) * 1.5 + 16);
+    final room = (widget.available ?? MediaQuery.sizeOf(context).height) - field - 12;
+    // 高度不够时先让出内容区，顶部的月份和收起按钮始终可见。
+    final height = wide ? 330.0 : (room - 24).clamp(56.0, 396.0);
     final busy = _asking ? _pending != null : widget.recording;
     final c = context.colors;
     final composer = GestureDetector(
@@ -304,7 +309,14 @@ class _LedgerComposerState extends State<LedgerComposer> with AutomaticKeepAlive
                 readOnly: busy,
                 onTap: _asking && !_expanded ? () => _mode(true) : null,
                 textInputAction: _asking ? TextInputAction.send : TextInputAction.done,
-                onSubmitted: (_) => _asking ? _send() : widget.onRecord(),
+                onSubmitted: (_) {
+                  if (_asking) {
+                    _send();
+                  } else if (widget.entry.text.trim().isNotEmpty) {
+                    // 空着按「完成」只收起键盘，点加号才打开空白面板。
+                    widget.onRecord();
+                  }
+                },
                 style: const TextStyle(fontSize: 15),
                 decoration: plainInput.copyWith(
                     hintText: _asking ? '问问本期消费…' : '记一笔，例如：午饭 35'),

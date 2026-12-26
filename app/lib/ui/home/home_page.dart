@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,19 +65,22 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
     final text = _input.text.trim();
-    if (text.isEmpty || _busy) return;
-    final parsed = EntryParser.parse(text, state.clock());
-    if (parsed.amountCents == null) {
+    // 没写内容时打开空白面板，直接填金额。
+    final parsed = text.isEmpty ? null : EntryParser.parse(text, state.clock());
+    if (parsed != null && parsed.amountCents == null) {
       showSnack(context, '没识别到金额，试试这样写：午饭 35');
       return;
     }
     setState(() => _busy = true);
+    // 触屏上关闭面板后不恢复焦点，避免键盘又弹出来挡住记录。
+    if (!isDesktop) _inputFocus.unfocus();
     final saved = await openEntry(context, state, parsed: parsed, inPeriod: true);
     if (!mounted) return;
     setState(() => _busy = false);
     if (saved) _input.clear();
-    _inputFocus.requestFocus();
+    if (isDesktop) _inputFocus.requestFocus();
   }
 
   Future<void> _pickPeriod() async {
@@ -122,11 +127,33 @@ class _HomePageState extends State<HomePage> {
           final budget = status == null
               ? const SizedBox.shrink()
               : BudgetCard(status: status, onTap: () => _openBudget(status));
-          return Scaffold(
+          final scaffold = Scaffold(
             body: SafeArea(child: isWide(context) ? _wide(budget) : _narrow(budget)),
           );
+          return isWide(context) ? scaffold : _liftSnackBar(scaffold);
         },
       );
+
+  /// 键盘和系统栏以外的可用高度。要在 Scaffold 外面取，它会把里面的键盘高度清零。
+  double get _available {
+    final padding = MediaQuery.paddingOf(context);
+    return MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom - padding.top - padding.bottom;
+  }
+
+  /// 输入栏浮在页面底部，Scaffold 不会为它避让，把提示条抬到它上方。
+  Widget _liftSnackBar(Widget child) {
+    final theme = Theme.of(context);
+    final field = math.max(48.0, MediaQuery.textScalerOf(context).scale(15) * 1.5 + 16);
+    return Theme(
+      data: theme.copyWith(
+        snackBarTheme: theme.snackBarTheme.copyWith(
+          insetPadding: EdgeInsets.fromLTRB(12, 5, 12, math.min(field + 48, math.max(10, _available / 2))),
+        ),
+      ),
+      child: child,
+    );
+  }
 
   Widget _wide(Widget budget) => Narrow(
         maxWidth: 1200,
@@ -194,7 +221,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
         ),
-        Positioned(left: 12, right: 12, bottom: 12, child: _composer()),
+        Positioned(left: 12, right: 12, bottom: 12, child: _composer(available: _available - 12)),
       ]),
     );
   }
@@ -349,8 +376,9 @@ class _HomePageState extends State<HomePage> {
     return '$prefix${day.month}月${day.day}日 周${weekdayNames[day.weekday - 1]}';
   }
 
-  Widget _composer() => LedgerComposer(
+  Widget _composer({double? available}) => LedgerComposer(
         key: _composerKey,
+        available: available,
         state: state,
         entry: _input,
         focus: _inputFocus,

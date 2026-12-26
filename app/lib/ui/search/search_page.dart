@@ -153,7 +153,7 @@ class _SearchPageState extends State<SearchPage> {
       ),
       Expanded(
         child: ListView.builder(
-          padding: EdgeInsets.fromLTRB(side, 0, side, 24),
+          padding: EdgeInsets.fromLTRB(side, 0, side, 24 + MediaQuery.viewPaddingOf(context).bottom),
           itemCount: txns.length,
           itemBuilder: (context, i) => TxnRow(
             txn: txns[i],

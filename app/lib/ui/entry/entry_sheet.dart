@@ -70,19 +70,36 @@ class _EntrySheetState extends State<EntrySheet> {
   Completer<void>? _classifying;
   int _token = 0;
   bool _saving = false;
+
+  /// 点保存后分类仍没返回，此时可以不等结果直接保存。
+  bool _slow = false;
   String _classifiedNote = '';
   String? _error;
   BudgetStatus? _current;
   late Txn? _existing;
 
+  /// 新账单打开时的内容。自动分类的结果不算用户改动，手动选过分类才算。
+  late ({int? amount, String note, DateTime time}) _initial;
+  bool _picked = false;
+
   AppState get state => widget.state;
   bool get _editing => _existing != null;
+
+  /// 从空白面板开始记，先填金额。
+  bool get _blank => widget.existing == null && widget.parsed == null;
   int? get _amountCents => parseYuan(_amount.text);
 
   bool get _dirty {
     final e = _existing;
-    return e != null &&
-        (_amountCents != e.amount || _note.text.trim() != e.note || _categoryId != e.categoryId || _time != e.time);
+    if (e == null) {
+      return _picked || (amount: _amountCents, note: _note.text.trim(), time: _time) != _initial;
+    }
+    return _amountCents != e.amount || _note.text.trim() != e.note || _categoryId != e.categoryId || _time != e.time;
+  }
+
+  void _snapshot() {
+    _initial = (amount: _amountCents, note: _note.text.trim(), time: _time);
+    _picked = false;
   }
 
   @override
@@ -91,12 +108,14 @@ class _EntrySheetState extends State<EntrySheet> {
     final e = widget.existing;
     final p = widget.parsed;
     _existing = e;
-    _amount = TextEditingController(text: formatYuan(e?.amount ?? p?.amountCents ?? 0, grouping: false));
+    _amount = TextEditingController(
+        text: _blank ? '' : formatYuan(e?.amount ?? p?.amountCents ?? 0, grouping: false));
     _note = TextEditingController(text: e?.note ?? p?.note ?? '');
     _time = e?.time ?? p?.time ?? state.clock();
     _categoryId = e?.categoryId ?? state.categories.firstWhere((c) => c.isFallback).id;
     _source = e?.classSource ?? ClassSource.fallback;
     _classifiedNote = _note.text.trim();
+    _snapshot();
     state.statusFor(state.currentPeriod).then((s) {
       if (mounted) setState(() => _current = s);
     });
@@ -142,6 +161,7 @@ class _EntrySheetState extends State<EntrySheet> {
 
   void _pick(int id) => setState(() {
         _categoryId = id;
+        _picked = true;
         _source = _suggestion?.categoryId == id
             ? _suggestion!.source
             : _existing?.origin == EntryOrigin.imported ? ClassSource.confirmed : ClassSource.manual;
@@ -153,6 +173,7 @@ class _EntrySheetState extends State<EntrySheet> {
         _time = state.clock();
         _source = ClassSource.manual;
         _suggestion = null;
+        _snapshot();
       });
 
   Future<void> _save() async {
@@ -162,13 +183,27 @@ class _EntrySheetState extends State<EntrySheet> {
       setState(() => _error = '请填写有效金额，最多两位小数');
       return;
     }
+    // 从空白面板写的备注还没分类过。
+    if (_blank && !_picked && _note.text.trim() != _classifiedNote) _classify();
     setState(() {
       _saving = true;
+      _slow = false;
       _error = null;
     });
-    // 连按两次回车时等分类返回，避免误记到「其他」。
-    await _classifying?.future;
-    if (!mounted) return;
+    // 连按两次回车时等分类返回，避免误记到「其他」。网络慢时让用户决定要不要继续等。
+    if (_classifying case final waiting?) {
+      final timer = Timer(const Duration(seconds: 2), () {
+        if (mounted) setState(() => _slow = true);
+      });
+      await waiting.future;
+      timer.cancel();
+      if (!mounted) return;
+      // 等待期间打开了「放弃这笔？」等弹窗，不能替用户保存，否则还会误关弹窗。
+      if (ModalRoute.of(context)?.isCurrent == false) {
+        setState(() => _saving = false);
+        return;
+      }
+    }
     final draft = TxnDraft(
       id: _existing?.id,
       amount: cents,
@@ -261,9 +296,13 @@ class _EntrySheetState extends State<EntrySheet> {
   }
 
   @override
-  Widget build(BuildContext context) => PanelFrame(
+  Widget build(BuildContext context) {
+    final waiting = _saving && _classifying != null;
+    return PanelFrame(
         title: _editing ? '编辑记录' : widget.existing != null ? '新增记录' : '记一笔',
-        dirty: _dirty && !_saving,
+        // 等分类时关掉面板，这笔就没有记上，同样要先确认。
+        dirty: waiting || _dirty && !_saving,
+        dirtyTitle: waiting ? '还没有保存，放弃这笔？' : _editing ? '放弃修改？' : '放弃这笔？',
         error: _error,
         trailing: _editing
             ? TextButton(onPressed: _saving ? null : _copy, child: const Text('再记一笔'))
@@ -278,12 +317,18 @@ class _EntrySheetState extends State<EntrySheet> {
             const SizedBox(width: 8),
           ],
           Expanded(
-            child: FilledButton(
-              // 打开后直接按回车即可保存，焦点在其他按钮上时回车只触发那个按钮。
-              autofocus: true,
-              onPressed: _save,
-              child: Text(!_saving ? '保存' : _classifying != null ? '正在分类…' : '保存中…'),
-            ),
+            child: waiting && _slow
+                ? FilledButton(
+                    onPressed: () => setState(_finishClassifying),
+                    child: Text('不等了，记到「${state.categoryById(_categoryId).name}」',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  )
+                : FilledButton(
+                    // 打开后直接按回车即可保存，焦点在其他按钮上时回车只触发那个按钮。
+                    autofocus: !_blank,
+                    onPressed: _save,
+                    child: Text(!_saving ? '保存' : waiting ? '正在分类…' : '保存中…'),
+                  ),
           ),
         ],
         children: [
@@ -300,6 +345,7 @@ class _EntrySheetState extends State<EntrySheet> {
           _impact(),
         ],
       );
+  }
 
   Widget _amountField() {
     final style = const TextStyle(fontSize: 32, fontWeight: FontWeight.w600).merge(numStyle);
@@ -309,6 +355,7 @@ class _EntrySheetState extends State<EntrySheet> {
       Expanded(
         child: TextField(
           controller: _amount,
+          autofocus: _blank,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
           onChanged: (_) => setState(() => _error = null),
