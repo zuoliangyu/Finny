@@ -45,7 +45,7 @@ macOS、Linux 和 iOS 使用 `scripts/build.sh`：
 | Linux | `bash scripts/build.sh run` | `bash scripts/build.sh linux` |
 | iOS | `bash scripts/build.sh run -d <设备号>` | `bash scripts/build.sh ios`（未签名） |
 
-没有 Mac 时，可在 GitHub Actions 的「构建」工作流中下载 macOS 和 iOS 产物。
+也可在 GitHub Actions 的「构建」工作流中下载五个平台的产物。发版和 Android 正式签名见[开发说明](docs/development.md#发版)。
 
 ### 运行测试
 

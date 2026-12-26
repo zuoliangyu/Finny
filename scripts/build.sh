@@ -10,6 +10,7 @@ usage() {
   linux   构建 Linux 压缩包和 deb 安装包（在 Linux 上执行）
   macos   构建 macOS 磁盘映像（在 macOS 上执行）
   ios     构建未签名的 iOS 安装包（在 macOS 上执行）
+  android 按 CPU 架构构建 Android 安装包（在 macOS 或 Linux 上执行）
 EOF
 }
 
@@ -88,6 +89,20 @@ build_ios() {
   echo "未签名安装包  $dist/Finny-iOS-unsigned.ipa"
 }
 
+build_android() {
+  # Gradle 沿用自己的输出目录，Flutter 只在 build/app 下找 APK，用链接接上。
+  local out="$app/android/app/build/outputs/flutter-apk"
+  local link="$app/build/app/outputs/flutter-apk"
+  mkdir -p "$out" "$(dirname "$link")" "$dist"
+  [ -e "$link" ] || ln -s "$out" "$link"
+  flutter build apk --release --split-per-abi
+  local abi
+  for abi in arm64-v8a armeabi-v7a x86_64; do
+    cp "$out/app-$abi-release.apk" "$dist/Finny-Android-$abi.apk"
+    echo "安装包  $dist/Finny-Android-$abi.apk"
+  done
+}
+
 case "${1:-}" in
   run)
     shift
@@ -100,5 +115,6 @@ case "${1:-}" in
   linux) build_linux ;;
   macos) build_macos ;;
   ios) build_ios ;;
+  android) build_android ;;
   *) usage; [ -z "${1:-}" ] || exit 1 ;;
 esac

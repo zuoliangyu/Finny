@@ -1,0 +1,77 @@
+name: 发版
+
+# 推送 v0.2.0 这样的标签后，构建五个平台并生成 Release 草稿，核对后手动发布。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: 核对版本和签名
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: 核对版本号
+        run: |
+          read_version() { sed -n 's/^version: *//p' | tr -d '\r'; }
+          current="$(read_version < app/pubspec.yaml)"
+          if [ "v${current%%+*}" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::标签 $GITHUB_REF_NAME 与 pubspec.yaml 的版本 $current 不一致"
+            exit 1
+          fi
+          previous="$(git tag --list 'v*' --sort=-v:refname | grep -vxF "$GITHUB_REF_NAME" | head -n 1 || true)"
+          if [ -n "$previous" ]; then
+            old="$(git show "$previous:app/pubspec.yaml" | read_version)"
+            if [ "${current##*+}" -le "${old##*+}" ]; then
+              echo "::error::构建号 ${current##*+} 没有大于 $previous 的 ${old##*+}，手机无法正常升级"
+              exit 1
+            fi
+          fi
+      - name: 核对 Android 签名
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::没有配置 Android 正式签名，发出去的安装包以后无法覆盖升级。配置方法见 docs/development.md"
+            exit 1
+          fi
+
+  build:
+    name: 构建
+    needs: check
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
+
+  release:
+    name: 生成 Release 草稿
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          pattern: Finny-*
+          merge-multiple: true
+      - name: 生成校验值并上传
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes --title "Finny ${GITHUB_REF_NAME#v}"

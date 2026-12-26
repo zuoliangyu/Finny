@@ -55,10 +55,45 @@ Android 开发前请启动模拟器，或在手机上开启 USB 调试并授权�
 | macOS | `bash scripts/build.sh run` | `bash scripts/build.sh macos` |
 | Linux | `bash scripts/build.sh run` | `bash scripts/build.sh linux` |
 | iOS | `bash scripts/build.sh run -d <设备号>` | `bash scripts/build.sh ios` |
+| Android | `bash scripts/build.sh run -d <设备号>` | `bash scripts/build.sh android` |
 
 `flutter devices` 可查看设备号。在 iPhone 或 iPad 上运行前，先用 Xcode 打开 `app/ios/Runner.xcworkspace`，在 Signing & Capabilities 中选择自己的开发团队。
 
-GitHub Actions 的「构建」工作流在推送到 `main`、提交 PR 或手动触发时运行：在 Ubuntu、Windows 和 macOS 上执行静态分析与测试，并构建 Linux、macOS 和未签名的 iOS 产物。
+GitHub Actions 的「构建」工作流在推送到 `main`、提交 PR 或手动触发时运行：在 Ubuntu、Windows 和 macOS 上执行静态分析与测试，并构建 Android、Windows、Linux、macOS 和未签名的 iOS 产物。没有配置正式签名时，Android 产物使用每次都不同的临时签名，只能用来检查构建，不要装到日常使用的手机上。
+
+## 发版
+
+推送 `v` 开头的标签会触发「发版」工作流：核对版本和签名，跑完全部测试并构建五个平台，最后生成 Release 草稿。草稿只有仓库成员可见，核对附件和说明后在 GitHub 上手动发布。
+
+1. 修改 `app/pubspec.yaml` 和 `app/lib/core/version.dart` 中的版本号，两处必须一致。例如 `0.2.0+2` 改为 `0.3.0+3`，`+` 后面的构建号每次都要增加。
+2. 提交并推送到 `main`，等「构建」工作流通过。
+3. 推送标签：`git tag v0.3.0`，再执行 `git push origin v0.3.0`。标签与版本号不一致，或构建号没有增加时，工作流会停止。
+
+### Android 正式签名
+
+首次发版前需要生成签名文件。签名文件或密码丢失后，已安装的用户再也无法覆盖升级，请在仓库之外另行备份。
+
+```powershell
+keytool -genkeypair -v -keystore finny.jks -alias finny -keyalg RSA -keysize 4096 -validity 10000
+```
+
+在仓库的 Settings → Secrets and variables → Actions 中添加：
+
+| 名称 | 内容 |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | 签名文件的 Base64：`[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\finny.jks")) \| Set-Clipboard` |
+| `ANDROID_KEYSTORE_PASSWORD` | 签名文件密码 |
+| `ANDROID_KEY_ALIAS` | `finny` |
+| `ANDROID_KEY_PASSWORD` | 密钥密码，默认与签名文件密码相同 |
+
+本机构建也要使用同一签名时，新建 `app/android/key.properties`，该文件已被 Git 忽略：
+
+```properties
+storeFile=D:/keys/finny.jks
+storePassword=签名文件密码
+keyAlias=finny
+keyPassword=密钥密码
+```
 
 ## 开发隔离
 
@@ -81,7 +116,13 @@ GitHub Actions 的「构建」工作流在推送到 `main`、提交 PR 或手动
 | `app-armeabi-v7a-release.apk` | 较旧的 32 位 Android 手机 |
 | `app-x86_64-release.apk` | Android 模拟器 |
 
-多数新手机使用 `arm64-v8a`。当前 Release 使用调试签名，适合本地试用。脚本在 `app\build\app\outputs\flutter-apk` 创建指向实际 APK 输出目录的目录联接，供 Flutter 查找安装包。
+多数新手机使用 `arm64-v8a`。没有配置[正式签名](#android-正式签名)时使用本机的调试签名，只适合本地试用。脚本在 `app\build\app\outputs\flutter-apk` 创建指向实际 APK 输出目录的目录联接，供 Flutter 查找安装包。
+
+升级时直接在手机上打开新的 APK，或执行 `adb install -r <APK 路径>`，账本会保留。注意：
+
+- 不要用 `flutter install` 或 `flutter run --release` 升级日常使用的版本。前者会先卸载旧版，后者在覆盖失败时也会卸载，**账本会随之删除**。
+- 从调试签名换成正式签名时无法覆盖安装，必须卸载一次。请先在「备份与恢复」中导出备份并保存到应用之外，再卸载、安装和恢复。AI 和同步需要重新配置。
+- 不要装回旧的安装包。0.1.0 没有降级保护，会破坏新版账本的结构。
 
 ### Windows 桌面版
 

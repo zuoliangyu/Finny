@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:finny/core/money.dart';
+import 'package:finny/core/version.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/state/app_state.dart';
 import 'package:finny/ui/ai/ai_scan_page.dart';
@@ -55,6 +56,7 @@ class SettingsPage extends StatelessWidget {
                 ),
                 if (s.aiConfigured) _link(context, 'AI 全量扫描', AiScanPage(state: state)),
               ]),
+              Text('Finny ${appVersion.replaceFirst('+', '（')}）', style: context.caption),
               if (isDesktop && store is DeviceSettingsStore)
                 SelectableText(
                   '${!kReleaseMode ? '开发版 · ' : !Platform.isWindows ? '' : store.settingsFile == null ? '安装版 · ' : '便携版 · '}数据目录\n'
