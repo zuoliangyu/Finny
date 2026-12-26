@@ -11,7 +11,10 @@ import 'package:finny/data/database.dart';
 import 'package:finny/data/repository.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/state/app_state.dart';
+import 'package:finny/ui/home/home_page.dart';
+import 'package:finny/ui/theme/theme.dart';
 import 'package:finny/ui/theme/widgets.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -165,5 +168,26 @@ void main() {
         scrollable: find.byType(Scrollable).first);
     expect(find.textContaining('Finny ${appVersion.split('+').first}'), findsOneWidget);
     expect(find.byType(PageList), findsOneWidget);
+  });
+
+  testWidgets('切换深浅色后导航栏样式跟着更新，且不叠系统对比度遮罩', (tester) async {
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await start(tester);
+    for (final dark in [false, true, false]) {
+      tester.platformDispatcher.platformBrightnessTestValue = dark ? Brightness.dark : Brightness.light;
+      await tester.pumpAndSettle();
+      final region = find.ancestor(
+        of: find.byType(HomePage),
+        matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+      );
+      expect(region, findsOneWidget);
+      final style = tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(region).value;
+      final bg = dark ? FinnyColors.dark.bg : FinnyColors.light.bg;
+      expect(style.systemNavigationBarContrastEnforced, isFalse);
+      expect(style.systemNavigationBarColor, bg);
+      expect(style.systemNavigationBarDividerColor, bg);
+      expect(style.systemNavigationBarIconBrightness, dark ? Brightness.light : Brightness.dark);
+    }
   });
 }

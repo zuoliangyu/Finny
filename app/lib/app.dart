@@ -28,6 +28,10 @@ class FinnyApp extends StatelessWidget {
   }
 
   /// 框架默认用黑色导航栏，浅色界面底部会多一条黑边。
+  ///
+  /// 安卓 15 起导航栏始终透明、透出页面底色。系统会给三键导航叠一层对比度遮罩，
+  /// 但应用内切换深浅色时这层遮罩不跟着换，浅色下会留下深灰底。关掉遮罩，
+  /// 三键和手势导航都直接透出页面背景。
   Widget _systemBars(BuildContext context, Widget child) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final icons = dark ? Brightness.light : Brightness.dark;
@@ -36,6 +40,7 @@ class FinnyApp extends StatelessWidget {
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: context.colors.bg,
         systemNavigationBarDividerColor: context.colors.bg,
+        systemNavigationBarContrastEnforced: false,
         systemNavigationBarIconBrightness: icons,
       ),
       child: child,
