@@ -65,6 +65,12 @@ jobs:
         run: |
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/finny.jks"
           echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/finny.jks" >> "$GITHUB_ENV"
+      # 项目固定使用 NDK 30.0.15729638，运行器没有预装，自动安装又会卡在许可确认。
+      - name: 安装 NDK
+        run: |
+          sdkmanager="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "ndk;30.0.15729638"
       - run: bash scripts/build.sh android
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
