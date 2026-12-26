@@ -243,28 +243,18 @@ void main() {
     expect(desktop.txns.single.note, '晚餐修正');
   });
 
-  test('旧版数据库迁移保留本机主键与金额，重新开库不改同步标识', () async {
+  test('v3 之前的账本拒绝打开，内容保持原样', () async {
     final path = '${temp.path}/old.db';
     final old = await databaseFactoryFfi.openDatabase(path, options: OpenDatabaseOptions(
       version: 2,
-      onCreate: (db, _) async {
-        await db.execute('CREATE TABLE categories(id INTEGER PRIMARY KEY, is_fallback INTEGER)');
-        await db.execute('CREATE TABLE subscriptions(id INTEGER PRIMARY KEY)');
-        await db.execute('CREATE TABLE transactions(id INTEGER PRIMARY KEY, amount INTEGER, note TEXT, category_id INTEGER, occurred_at INTEGER)');
-        await db.execute('INSERT INTO categories VALUES (1,0),(12,1)');
-        await db.execute('INSERT INTO transactions VALUES (91,2350,?,1,123)', ['咖啡']);
-      },
+      onCreate: (db, _) => db.execute('CREATE TABLE transactions(id INTEGER PRIMARY KEY, amount INTEGER)'),
     ));
+    await old.insert('transactions', {'id': 91, 'amount': 2350});
     await old.close();
-    final upgraded = await FinnyDatabase.open(databaseFactoryFfi, path);
-    final row = (await upgraded.query('transactions')).single;
-    expect(row['id'], 91);
-    expect(row['amount'], 2350);
-    expect(row['sync_id'], isNotEmpty);
-    expect((await upgraded.query('categories', orderBy: 'id')).last['sync_id'], 'seed:fallback');
-    await upgraded.close();
-    final reopened = await FinnyDatabase.open(databaseFactoryFfi, path);
-    expect((await reopened.query('transactions')).single['sync_id'], row['sync_id']);
-    await reopened.close();
+    await expectLater(FinnyDatabase.open(databaseFactoryFfi, path), throwsUnsupportedError);
+    final kept = await databaseFactoryFfi.openDatabase(path);
+    expect(await kept.getVersion(), 2);
+    expect(await kept.query('transactions'), [{'id': 91, 'amount': 2350}]);
+    await kept.close();
   });
 }

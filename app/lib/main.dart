@@ -49,7 +49,9 @@ Future<void> main() async {
         ? '请检查 settings.json 是否损坏。'
         : error is LedgerTooNewException
             ? '账本由更新版本的 Finny 创建，请升级后再打开。账本没有改动。'
-            : '请确认数据目录可写、账本未被占用后重试。';
+            : error is UnsupportedError
+                ? '账本来自早期开发版本，已不再支持。账本没有改动。'
+                : '请确认数据目录可写、账本未被占用后重试。';
     runApp(MaterialApp(
       title: 'Finny $edition',
       debugShowCheckedModeBanner: false,

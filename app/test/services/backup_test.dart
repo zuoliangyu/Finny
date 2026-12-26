@@ -101,37 +101,11 @@ void main() {
     expect(state.txns, isEmpty);
   });
 
-  test('旧备份重复恢复时分类、账单和订阅的标识稳定', () async {
-    final old = jsonDecode(utf8.decode(await service.export()));
-    old['format'] = 'finny-1';
-    for (final table in ['categories', 'transactions', 'subscriptions']) {
-      for (final row in old[table]) {
-        row.remove('sync_id');
-        row.remove('import_batch');
-        row.remove('import_modified');
-      }
-    }
-    // 旧格式的订阅日期是本地零点的时间戳。
-    final start = DateTime(2027).millisecondsSinceEpoch;
-    old['subscriptions'].single
-      ..['start_date'] = start
-      ..['next_due'] = start;
-    old['categories'].add({...old['categories'].first as Map, 'id': 20, 'name': '手工'});
-    final bytes = utf8.encode(jsonEncode(old));
-    await service.restore(await service.preview(bytes));
-    final current = jsonDecode(utf8.decode(await service.export()));
-    expect(current['format'], 'finny-3');
-    expect(current['subscriptions'].single['next_due'], 20270101);
-    final categories = current['categories'] as List;
-    expect(categories.first['sync_id'], 'seed:1');
-    expect(categories.singleWhere((c) => c['is_fallback'] == 1)['sync_id'], 'seed:fallback');
-    expect(categories.singleWhere((c) => c['id'] == 20)['sync_id'], startsWith('legacy:'));
-    expect(current['transactions'].single['sync_id'], startsWith('legacy:'));
-    expect(current['transactions'].single['import_batch'], '');
-    expect(current['transactions'].single['import_modified'], 0);
-    expect(current['subscriptions'].single['sync_id'], startsWith('legacy:'));
-    await service.restore(await service.preview(bytes));
-    expect(jsonDecode(utf8.decode(await service.export())), current);
+  test('不再支持的旧备份直接拒绝，账本不变', () async {
+    final before = await service.export();
+    final old = jsonDecode(utf8.decode(before))..['format'] = 'finny-1';
+    await expectLater(service.preview(utf8.encode(jsonEncode(old))), throwsFormatException);
+    expect(await service.export(), before);
   });
 
   test('新备份拒绝空白和重复标识，以及无效的导入字段', () async {

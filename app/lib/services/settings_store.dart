@@ -84,7 +84,6 @@ class DeviceSettingsStore implements SettingsStore {
   DeviceSettingsStore({this.settingsFile});
 
   final File? settingsFile;
-  static const _legacyKey = 'ai_api_key';
   static const _profilesKey = 'ai_profiles_v1';
   bool _vaultUnavailable = false;
 
@@ -136,16 +135,6 @@ class DeviceSettingsStore implements SettingsStore {
           scanBatchSize: p['scanBatchSize'] is int ? p['scanBatchSize'] as int : null,
           scanTimeoutSeconds: p['scanTimeoutSeconds'] is int ? p['scanTimeoutSeconds'] as int : null,
         )).toList(growable: false);
-      } else {
-        // 首次读取旧版单配置，不在启动时改写用户的密钥库。
-        final url = read<String>('ai_base_url') ?? '';
-        final model = read<String>('ai_model') ?? '';
-        final key = await vault.read(key: _legacyKey) ?? '';
-        if (url.isNotEmpty || model.isNotEmpty || key.isNotEmpty) {
-          final old = AiConfig(baseUrl: url, model: model, apiKey: key);
-          profiles = [old];
-          activeId = old.id;
-        }
       }
       _vaultUnavailable = false;
     } catch (_) {
@@ -194,7 +183,6 @@ class DeviceSettingsStore implements SettingsStore {
               'scanTimeoutSeconds': c.scanTimeoutSeconds},
         ],
       }));
-      await vault.delete(key: _legacyKey);
     }
     final file = settingsFile;
     if (file != null) {
@@ -202,10 +190,6 @@ class DeviceSettingsStore implements SettingsStore {
     } else {
       await saveBudget(s);
       final p = await SharedPreferences.getInstance();
-      if (!_vaultUnavailable) {
-        await p.remove('ai_base_url');
-        await p.remove('ai_model');
-      }
       await p.setBool('ai_only_fallback', s.aiOnlyWhenLocalMisses);
     }
   }

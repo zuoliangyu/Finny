@@ -40,9 +40,9 @@ class FinnyDatabase {
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) => _create(db),
         onUpgrade: (db, oldVersion, newVersion) async {
-          if (oldVersion < 2) await _migrate1to2(db);
-          if (oldVersion < 3) await _migrate2to3(db);
-          if (oldVersion < 4) await _migrate3to4(db);
+          // v3 之前的结构只在开发阶段用过，不再支持。
+          if (oldVersion < 3) throw UnsupportedError('账本版本过旧，无法打开');
+          await _migrate3to4(db);
         },
         onDowngrade: (_, _, _) => throw const LedgerTooNewException(),
       ),
@@ -113,7 +113,7 @@ class FinnyDatabase {
       });
     }
     await batch.commit(noResult: true);
-    await _migrate2to3(db);
+    await _addSync(db);
     await _migrate3to4(db);
   }
 
@@ -154,8 +154,8 @@ class FinnyDatabase {
     await batch.commit(noResult: true);
   }
 
-  // 保留所有本地整数主键和外键。跨设备身份与本地自增序号独立。
-  static Future<void> _migrate2to3(Database db) async {
+  /// 新账本的同步标识与导入标记。跨设备身份与本地自增序号独立。
+  static Future<void> _addSync(Database db) async {
     // 仅属于本机。还原备份时清除同步基线，防止把旧快照的缺项误认为删除。
     await db.execute('CREATE TABLE sync_state (id INTEGER PRIMARY KEY, document TEXT NOT NULL)');
     await db.execute('CREATE TABLE skipped_charges (sync_id TEXT PRIMARY KEY)');
@@ -209,10 +209,6 @@ class FinnyDatabase {
       auto_record INTEGER NOT NULL DEFAULT 1,
       created_at INTEGER NOT NULL
     )''';
-
-  static Future<void> _migrate1to2(Database db) async {
-    await db.execute(_createSubscriptionsSQL);
-  }
 }
 
 class DefaultCategory {

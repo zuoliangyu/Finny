@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -16,7 +15,6 @@ import 'package:finny/services/settings_store.dart';
 
 // 导入时严格使用本机表名和列定义，备份中的字段不能作为任意 SQL 标识符。
 const _tables = ['categories', 'transactions', 'learned', 'budget_changes', 'subscriptions'];
-const _syncTables = {'categories', 'transactions', 'subscriptions'};
 final _invalidIdChar = RegExp(r'[\s\x00-\x1f\x7f]');
 const _dayFields = {'start_date', 'next_due'};
 const _timestamps = {'created_at', 'updated_at', 'occurred_at', ..._dayFields};
@@ -70,9 +68,8 @@ class BackupService {
   Future<LedgerBackup> preview(List<int> bytes) async {
     const invalid = FormatException('备份格式不正确或数据不完整');
     final doc = jsonDecode(utf8.decode(bytes));
-    if (doc is! _Row || !const {'finny-1', 'finny-2', ledgerFormat}.contains(doc['format'])) throw invalid;
+    if (doc is! _Row || !const {'finny-2', ledgerFormat}.contains(doc['format'])) throw invalid;
     final plainDates = doc['format'] == ledgerFormat;
-    final legacyHash = doc['format'] == 'finny-1' ? sha256.convert(bytes).toString() : null;
     final s = doc['budget'];
     if (s is! _Row ||
         s['startDay'] is! int ||
@@ -104,25 +101,6 @@ class BackupService {
       final syncIds = <String>{};
       for (final row in rows) {
         if (row is! _Row) throw invalid;
-        if (legacyHash != null && _syncTables.contains(table)) {
-          if (row.containsKey('sync_id') ||
-              row.containsKey('import_batch') ||
-              row.containsKey('import_modified')) {
-            throw invalid;
-          }
-          final id = row['id'];
-          if (id is! int) throw invalid;
-          // 旧版无全局标识。同一文件在不同设备恢复时应得到相同的标识。
-          row['sync_id'] = switch (table) {
-            'categories' when row['is_fallback'] == 1 => 'seed:fallback',
-            'categories' when id >= 1 && id <= defaultCategories.length => 'seed:$id',
-            _ => 'legacy:$legacyHash:$table:$id',
-          };
-          if (table == 'transactions') {
-            row['import_batch'] = '';
-            row['import_modified'] = 0;
-          }
-        }
         if (row.length != columns.length) throw invalid;
         for (final col in columns) {
           final name = col['name'] as String;

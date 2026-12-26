@@ -42,14 +42,9 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({});
   });
 
-  test('旧单套配置自动保留，多套配置和当前选择重启后仍然有效', () async {
-    SharedPreferences.setMockInitialValues({'ai_base_url': a.baseUrl, 'ai_model': a.model});
-    FlutterSecureStorage.setMockInitialValues({'ai_api_key':a.apiKey});
+  test('多套配置和当前选择重启后仍然有效，密钥不进普通设置', () async {
     final store = DeviceSettingsStore();
-    final old = await store.load();
-    expect(old.activeAi!.apiKey, a.apiKey);
-    final saved = old.saveProfile(b);
-    expect(saved.activeAi!.model, a.model);
+    final saved = const AppSettings().saveProfile(a).saveProfile(b);
     await store.save(saved.copyWith(activeAiId: b.id));
     final loaded = await DeviceSettingsStore().load();
     expect(loaded.aiProfiles.map((c) => c.apiKey), [a.apiKey, b.apiKey]);
@@ -59,12 +54,11 @@ void main() {
     expect(loaded.activeAi!.label, b.label);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getKeys().map((k) => prefs.get(k)).join(), isNot(contains('key-')));
-    expect(await const FlutterSecureStorage().read(key: 'ai_api_key'), isNull);
     await store.save(loaded.removeProfile('b'));
     final remaining = await store.load();
     expect(remaining.aiConfigured, isFalse);
     expect(remaining.aiProfiles.single.model, a.model);
-    await store.save(remaining.removeProfile('legacy'));
+    await store.save(remaining.removeProfile('a'));
     expect((await store.load()).aiProfiles, isEmpty);
   });
 
