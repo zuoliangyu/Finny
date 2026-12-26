@@ -11,10 +11,11 @@ const ledgerFormat = 'finny-3';
 /// 旧版把订阅日期存成本地零点的时间戳，换算成与时区无关的日期。
 int dayFromMillis(int ms) => dayKey(DateTime.fromMillisecondsSinceEpoch(ms));
 
-/// 就地换算一条旧版订阅记录。
+/// 就地换算一条旧版订阅记录。已经是纯日期的保持不变。
 void upgradeSubscriptionDates(Map<String, Object?> row) {
   for (final field in const ['start_date', 'next_due']) {
-    if (row[field] case final int ms) row[field] = dayFromMillis(ms);
+    // 纯日期固定八位，时间戳落在这个范围内只可能是 1970 年 1 月 2 日前后。
+    if (row[field] case final int ms when ms < 10000101 || ms > 99991231) row[field] = dayFromMillis(ms);
   }
 }
 
@@ -118,6 +119,8 @@ class FinnyDatabase {
 
   /// 订阅日期改为纯日期，同步基线从一行大 JSON 拆成每条记录一行。
   static Future<void> _migrate3to4(Database db) async {
+    // 早期程序没有降级保护，打开过 v4 账本后只把版本号改回 3，表和纯日期都还在。
+    await db.execute('DROP TABLE IF EXISTS sync_rows');
     await db.execute('CREATE TABLE sync_rows (key TEXT PRIMARY KEY, version TEXT NOT NULL)');
     final batch = db.batch();
     for (final row in await db.query('subscriptions')) {
@@ -136,7 +139,8 @@ class FinnyDatabase {
       }
       try {
         final state = jsonDecode(text.toString()) as Map<String, dynamic>;
-        final rows = state.remove('rows') as Map<String, dynamic>;
+        final rows = state.remove('rows');
+        if (rows is! Map<String, dynamic>) throw const FormatException('同步基线不完整');
         for (final MapEntry(:key, :value) in rows.entries) {
           if (key.startsWith('s:') && value['d'] != null) upgradeSubscriptionDates(value['d'] as Map<String, dynamic>);
           batch.insert('sync_rows', {'key': key, 'version': jsonEncode(value)});

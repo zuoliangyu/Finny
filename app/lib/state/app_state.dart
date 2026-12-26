@@ -13,6 +13,7 @@ import 'package:finny/services/ai/ai_client.dart';
 import 'package:finny/services/ai/ai_scan.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/services/sync/sync_controller.dart';
+import 'package:finny/services/vault.dart';
 
 /// 全局状态：持有数据库、设置和首页数据，变化时通知界面刷新。
 class AppState extends ChangeNotifier {
@@ -338,6 +339,15 @@ class AppState extends ChangeNotifier {
       if (base != null) await repo.inheritBudget(currentPeriod.key, base);
     }
     await reload();
+  }
+
+  /// 清除无法读取的密钥库，之后可以重新配置 AI 和同步。账本不受影响。
+  Future<void> clearVault() async {
+    if (sync.busy) throw StateError('同步进行中');
+    await resetVault();
+    await sync.disconnect();
+    settings = await settingsStore.load();
+    notifyListeners();
   }
 
   Future<int> setPastBudgets(Period first, Period last, int amount, {required bool onlyMissing}) async {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:finny/services/ai/ai_client.dart';
@@ -41,9 +42,31 @@ class _AiProfilesCardState extends State<AiProfilesCard> {
     );
   }
 
+  Future<void> _reset() async {
+    final ok = await confirmDialog(
+      context,
+      title: '清除并重新配置？',
+      content: '会清除此设备保存的全部 AI 配置，以及同步账号、应用密码和加密口令。账本不受影响。建议先重启应用再试。',
+      action: '清除',
+      danger: true,
+    );
+    if (!ok || !mounted) return;
+    setState(() => _saving = true);
+    try {
+      await widget.state.clearVault();
+      if (mounted) showSnack(context, '已清除，请重新填写 AI 和同步配置');
+    } catch (_) {
+      if (mounted) showSnack(context, '清除失败，请重启手机后再试');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = widget.state.settings;
+    // 只有 Android 的密钥会永久失效，其他系统解锁密钥库后即可恢复。
+    final resettable = s.vaultUnavailable && defaultTargetPlatform == TargetPlatform.android;
     return Column(children: [
       SectionTitle(
         'AI 配置',
@@ -60,6 +83,9 @@ class _AiProfilesCardState extends State<AiProfilesCard> {
                       ? '请确认 GNOME Keyring 或 KWallet 已运行并解锁，再重启应用'
                       : '已有的 AI 配置没有丢失，请重启应用后再试'
                   : '只用本地分类也能记账，添加后可自动分类和提问'),
+              trailing: resettable
+                  ? TextButton(onPressed: _saving ? null : _reset, child: const Text('清除'))
+                  : null,
             )
           else ...[
             for (final c in s.aiProfiles)

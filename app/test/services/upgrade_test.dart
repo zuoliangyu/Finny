@@ -136,6 +136,30 @@ void main() {
     await close(state);
   });
 
+  test('账本被没有降级保护的旧程序打开过，装回新版后仍能升级，日期不变', () async {
+    var state = await open();
+    await subscribe(state);
+    await spend(state, '午饭');
+    final controller = SyncController(state, transport: (_) => _Drive());
+    await sync(controller);
+    final before = state.subscriptions.single;
+    controller.dispose();
+    await close(state);
+    // 旧程序只改了版本号，v4 的表和纯日期都还在。
+    final db = await databaseFactoryFfi.openDatabase(path);
+    await db.setVersion(3);
+    await db.close();
+
+    state = await open();
+    expect(state.subscriptions.single.startDate, before.startDate);
+    expect(state.subscriptions.single.nextDue, before.nextDue);
+    expect(state.txns.single.note, '午饭');
+    // 基线已不完整，清掉后下次同步重新预览。
+    expect(await state.repo.db.query('sync_state'), isEmpty);
+    expect(await state.repo.db.query('sync_rows'), isEmpty);
+    await close(state);
+  });
+
   test('旧程序不能打开新账本，也不会改动它', () async {
     await close(await open());
     final db = await databaseFactoryFfi.openDatabase(path);

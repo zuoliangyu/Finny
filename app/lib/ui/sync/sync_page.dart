@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:finny/services/sync/sync_config.dart';
@@ -101,6 +101,8 @@ class _SyncPageState extends State<SyncPage> {
       if (!mounted) return;
       final choices = await showDialog<Map<String, bool>>(
         context: context,
+        // 误触空白处会丢掉已选的冲突项，还要重新联网核对。
+        barrierDismissible: false,
         builder: (_) => _Review(preview: preview),
       );
       if (choices == null || !mounted) return;
@@ -226,6 +228,8 @@ class _SyncPageState extends State<SyncPage> {
                   const LinearProgressIndicator()
                 else if (_readFailed) ...[
                   const Text('无法读取本机密钥库，暂时无法加载同步配置。'),
+                  if (defaultTargetPlatform == TargetPlatform.android)
+                    Text('重启后仍无法读取时，可在「设置 → AI 配置」中清除密钥库，再重新连接。', style: _hint),
                   TextButton(onPressed: _busy ? null : () => _run(_load), child: const Text('重试')),
                 ] else ...[
                   if (saved == null) _setup() else _account(saved),
