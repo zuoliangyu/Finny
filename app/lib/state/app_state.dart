@@ -48,31 +48,38 @@ class AppState extends ChangeNotifier {
   late Period selectedPeriod;
   List<Txn> txns = const [];
   BudgetStatus? status;
-  bool loaded = false;
 
   /// 首页当前周期的基础预算（不含顺延），用于预算页回显。
   int? baseBudget;
   int carry = 0;
 
+  Map<int, Category>? _categoryIndex;
+
+  /// 最近 90 天的常用分类。账本变化（重新加载）后失效，下次分类时再查。
+  List<int>? _frequentIds;
+
+  /// [status] 的计算时刻，用来判断今天能否直接复用。
+  DateTime? _statusAt;
+
   Period get currentPeriod => Period.containing(clock(), settings.startDay);
   bool get viewingCurrent => selectedPeriod == currentPeriod;
 
-  Category categoryById(int id) => categories.firstWhere(
-        (c) => c.id == id,
-        orElse: () => categories.firstWhere((c) => c.isFallback),
-      );
+  Category categoryById(int id) {
+    final index = _categoryIndex ??= {for (final c in categories) c.id: c};
+    return index[id] ?? categories.firstWhere((c) => c.isFallback);
+  }
 
   Future<void> init() async {
     settings = await settingsStore.load();
     selectedPeriod = currentPeriod;
     await _reloadMeta();
     await refreshSubscriptions();
-    loaded = true;
     notifyListeners();
   }
 
   Future<void> _reloadMeta() async {
     categories = await repo.categories();
+    _categoryIndex = null;
     learned = await repo.learnedMappings();
   }
 
@@ -94,22 +101,35 @@ class AppState extends ChangeNotifier {
     final period = selectedPeriod;
     txns = await repo.txnsBetween(period.start, period.end);
     status = await statusFor(period);
+    _statusAt = clock();
+    _frequentIds = null;
     notifyListeners();
   }
 
+  /// 今天算好的当前周期状态。查看往期或跨天后为 null，需要重新查询。
+  BudgetStatus? get freshStatus {
+    final s = status;
+    final at = _statusAt;
+    if (s == null || at == null) return null;
+    return viewingCurrent && dateOnly(at) == dateOnly(clock()) ? s : null;
+  }
+
+  /// 本周期和今日的支出，一次查询取回。
   Future<BudgetStatus> statusFor(Period period) async {
     final now = clock();
     final today = dateOnly(now);
-    final spent = await repo.totalBetween(period.start, period.end);
-    final spentToday = period.contains(now)
-        ? await repo.totalBetween(today, today.add(const Duration(days: 1)))
-        : 0;
+    final sums = await repo.totalsBetween(
+      period.start,
+      period.end,
+      todayStart: today,
+      todayEnd: today.add(const Duration(days: 1)),
+    );
     final budget = await effectiveBudget(period);
     return BudgetCalculator.compute(
       period: period,
       budget: budget,
-      spent: spent,
-      spentToday: spentToday,
+      spent: sums.spent,
+      spentToday: period.contains(now) ? sums.today : 0,
       now: now,
     );
   }
@@ -251,7 +271,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<CategorySuggestion> suggest(String note, {bool allowAi = true}) async {
-    final frequent = await repo.frequentCategoryIds(now: clock());
+    final frequent = _frequentIds ??= await repo.frequentCategoryIds(now: clock());
     final local = LocalClassifier(
       categories: categories,
       learned: {for (final m in learned) m.key: m.categoryId},
@@ -272,17 +292,19 @@ class AppState extends ChangeNotifier {
   Future<List<String>> save(TxnDraft draft) async {
     final now = clock();
     final current = currentPeriod;
-    final before = await statusFor(current);
+    // 正看着本期且首页状态是今天算的直接复用，省一次查询。
+    final before = freshStatus ?? await statusFor(current);
     final old = draft.id == null ? null : await repo.txnById(draft.id!);
     await repo.saveTxn(draft, now: now);
     // 只改旧账单的金额或时间时，不能把后来学到的分类改回去。
     final relearn = old == null || old.categoryId != draft.categoryId || old.note != draft.note.trim();
     if (relearn && draft.note.trim().isNotEmpty && draft.classSource != ClassSource.fallback) {
       await repo.learn(draft.note, draft.categoryId, now: now);
+      learned = await repo.learnedMappings();
     }
-    learned = await repo.learnedMappings();
-    final after = await statusFor(current);
     await reload();
+    // reload 已重新算过首页状态；正在看本期时它就是要用的保存后状态。
+    final after = viewingCurrent ? status! : await statusFor(current);
     if (!current.contains(draft.time)) return const [];
     return budgetAlerts(before, after, isToday: dateOnly(draft.time) == dateOnly(now));
   }

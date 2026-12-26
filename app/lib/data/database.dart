@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -32,7 +33,7 @@ class FinnyDatabase {
   static const version = 4;
 
   static Future<Database> open(DatabaseFactory factory, String path) async {
-    await _keepOriginal(factory, path);
+    await _keepOriginal(path);
     return factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
@@ -50,16 +51,25 @@ class FinnyDatabase {
   }
 
   /// 升级结构前在旁边留一份原数据库。复制不成功就不升级。
-  static Future<void> _keepOriginal(DatabaseFactory factory, String path) async {
-    if (path == inMemoryDatabasePath || !await File(path).exists()) return;
-    final db = await factory.openDatabase(path, options: OpenDatabaseOptions(singleInstance: false));
-    final int old;
+  static Future<void> _keepOriginal(String path) async {
+    if (path == inMemoryDatabasePath) return;
+    final file = File(path);
+    if (!await file.exists()) return;
+    final old = await _fileVersion(file);
+    if (old > 0 && old < version) await file.copy('$path.v$old.bak');
+  }
+
+  /// 直接读 SQLite 文件头的 user_version，省去为了查版本再开关一次数据库。
+  /// 不是 SQLite 文件时返回 0，交给后面的打开流程报错。
+  static Future<int> _fileVersion(File file) async {
+    final handle = await file.open();
     try {
-      old = await db.getVersion();
+      final header = await handle.read(64);
+      if (header.length < 64 || String.fromCharCodes(header, 0, 16) != 'SQLite format 3\u0000') return 0;
+      return ByteData.sublistView(header).getUint32(60, Endian.big);
     } finally {
-      await db.close();
+      await handle.close();
     }
-    if (old > 0 && old < version) await File(path).copy('$path.v$old.bak');
   }
 
   static Future<void> _create(Database db) async {

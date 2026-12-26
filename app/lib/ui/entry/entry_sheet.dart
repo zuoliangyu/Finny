@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:finny/core/budget_calc.dart';
@@ -116,9 +115,15 @@ class _EntrySheetState extends State<EntrySheet> {
     _source = e?.classSource ?? ClassSource.fallback;
     _classifiedNote = _note.text.trim();
     _snapshot();
-    state.statusFor(state.currentPeriod).then((s) {
-      if (mounted) setState(() => _current = s);
-    });
+    // 首页已有今天算好的本期状态时直接用，打开面板不用等查询。
+    final cached = state.freshStatus;
+    if (cached != null) {
+      _current = cached;
+    } else {
+      state.statusFor(state.currentPeriod).then((s) {
+        if (mounted) setState(() => _current = s);
+      });
+    }
     if (!_editing) _classify();
   }
 
@@ -357,7 +362,7 @@ class _EntrySheetState extends State<EntrySheet> {
           controller: _amount,
           autofocus: _blank,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+          inputFormatters: moneyInputFormatters,
           onChanged: (_) => setState(() => _error = null),
           onSubmitted: (_) => _save(),
           style: style,

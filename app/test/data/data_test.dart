@@ -92,6 +92,23 @@ void main() {
     expect((await repo.txnsBetween(start, end)).first.note, '午饭');
   });
 
+  test('区间总额与其中的今日支出一次查回', () async {
+    await add(3500, '午饭', '餐饮', DateTime(2026, 12, 19, 12));
+    await add(400, '地铁', '交通', DateTime(2026, 12, 19, 8));
+    await add(7800, '电影', '娱乐', DateTime(2026, 12, 18, 20));
+    await add(10000, '上月', '餐饮', DateTime(2026, 11, 30, 23, 59));
+    final dec = await repo.totalsBetween(DateTime(2026, 12), DateTime(2027),
+        todayStart: DateTime(2026, 12, 19), todayEnd: DateTime(2026, 12, 20));
+    expect((dec.spent, dec.today), (11700, 3900));
+    // 今天不在查询区间内时，今日支出为 0，区间总额照常。
+    final nov = await repo.totalsBetween(DateTime(2026, 11), DateTime(2026, 12),
+        todayStart: DateTime(2026, 12, 19), todayEnd: DateTime(2026, 12, 20));
+    expect((nov.spent, nov.today), (10000, 0));
+    final empty = await repo.totalsBetween(DateTime(2027), DateTime(2027, 2),
+        todayStart: DateTime(2026, 12, 19), todayEnd: DateTime(2026, 12, 20));
+    expect((empty.spent, empty.today), (0, 0));
+  });
+
   group('AppState', () {
     late AppState state;
     var aiCalls = 0;
@@ -165,6 +182,59 @@ void main() {
       expect(state.baseBudget, 300000);
     });
 
+    test('今天算过的本期状态可直接复用，看往期或未加载时不复用', () async {
+      final unloaded = AppState(repo: repo, settingsStore: MemorySettingsStore(), clock: () => now);
+      expect(unloaded.freshStatus, isNull);
+      unloaded.dispose();
+
+      expect(state.freshStatus, same(state.status));
+      await state.selectPeriod(state.currentPeriod.previous);
+      expect(state.freshStatus, isNull);
+      await state.selectPeriod(state.currentPeriod);
+      expect(state.freshStatus, same(state.status));
+      await state.save(TxnDraft(
+        amount: 1200,
+        note: '早饭',
+        categoryId: await catId('餐饮'),
+        time: now,
+        classSource: ClassSource.manual,
+      ));
+      expect(state.freshStatus, same(state.status));
+      expect(state.status!.spentToday, 1200);
+    });
+
+    test('跨天后旧状态不再当作今天的，重新加载后恢复', () async {
+      var t = now;
+      final timed = AppState(repo: repo, settingsStore: MemorySettingsStore(), clock: () => t);
+      await timed.init();
+      expect(timed.freshStatus, isNotNull);
+      t = DateTime(2026, 12, 20, 0, 1);
+      expect(timed.freshStatus, isNull);
+      await timed.reload();
+      expect(timed.freshStatus, isNotNull);
+      timed.dispose();
+    });
+
+    test('常用分类在账本未变时复用，保存后重新查询', () async {
+      final counting = _CountingRepo(db);
+      final tracked = AppState(repo: counting, settingsStore: MemorySettingsStore(), clock: () => now);
+      await tracked.init();
+      await tracked.suggest('完全未知');
+      await tracked.suggest('完全未知');
+      expect(counting.frequentCalls, 1);
+      await tracked.save(TxnDraft(
+        amount: 100,
+        note: '猫砂',
+        categoryId: await catId('宠物'),
+        time: now,
+        classSource: ClassSource.manual,
+      ));
+      final suggestion = await tracked.suggest('完全未知');
+      expect(counting.frequentCalls, 2);
+      expect(suggestion.alternatives.first, await catId('宠物'));
+      tracked.dispose();
+    });
+
     test('月趋势', () async {
       await repo.setBudget('2026-12', 300000);
       await add(3100, '午饭', '餐饮', DateTime(2026, 12, 1, 12));
@@ -182,4 +252,16 @@ void main() {
       expect(t.history.last.total, 9300);
     });
   });
+}
+
+class _CountingRepo extends Repository {
+  _CountingRepo(super.db);
+
+  int frequentCalls = 0;
+
+  @override
+  Future<List<int>> frequentCategoryIds({DateTime? now, int limit = 6}) {
+    frequentCalls++;
+    return super.frequentCategoryIds(now: now, limit: limit);
+  }
 }

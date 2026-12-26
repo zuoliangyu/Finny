@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart' show FilteringTextInputFormatter, TextInputFormatter;
 import 'package:material_ui/material_ui.dart';
 
 import 'package:finny/core/money.dart';
@@ -8,6 +9,11 @@ import 'package:finny/data/models.dart';
 import 'package:finny/ui/theme/theme.dart';
 
 final isDesktop = Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+
+/// 金额输入只允许数字和小数点。
+final List<TextInputFormatter> moneyInputFormatters = [
+  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+];
 
 /// 双栏布局。手机横屏虽然够宽但太矮，只有平板和桌面使用。
 bool isWide(BuildContext context) {

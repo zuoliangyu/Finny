@@ -207,6 +207,26 @@ class Repository {
     return rows.first['s'] as int;
   }
 
+  /// [start, end) 区间内的总支出，以及其中 [todayStart, todayEnd) 的支出。
+  Future<({int spent, int today})> totalsBetween(
+    DateTime start,
+    DateTime end, {
+    required DateTime todayStart,
+    required DateTime todayEnd,
+  }) async {
+    final rows = await db.rawQuery('''
+      SELECT COALESCE(SUM(amount), 0) AS s,
+             COALESCE(SUM(CASE WHEN occurred_at >= ? AND occurred_at < ? THEN amount ELSE 0 END), 0) AS t
+      FROM transactions WHERE occurred_at >= ? AND occurred_at < ?
+    ''', [
+      todayStart.millisecondsSinceEpoch,
+      todayEnd.millisecondsSinceEpoch,
+      start.millisecondsSinceEpoch,
+      end.millisecondsSinceEpoch,
+    ]);
+    return (spent: rows.first['s'] as int, today: rows.first['t'] as int);
+  }
+
   /// 问答只读取分类汇总，逐笔备注、日期和账单标识不进入结果。
   Future<SpendingTotals> spendingTotals(DateTime start, DateTime end) async {
     final rows = await db.rawQuery('''

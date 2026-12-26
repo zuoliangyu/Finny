@@ -252,7 +252,7 @@ class _SubscriptionSheetState extends State<SubscriptionSheet> {
             child: TextField(
               controller: _amount,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+              inputFormatters: moneyInputFormatters,
               decoration: const InputDecoration(labelText: '金额'),
             ),
           ),

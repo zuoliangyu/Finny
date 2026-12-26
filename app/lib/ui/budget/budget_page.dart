@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:finny/core/budget_calc.dart';
@@ -135,7 +134,7 @@ class _BudgetPageState extends State<BudgetPage> {
                       child: TextField(
                         controller: _amount,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                        inputFormatters: moneyInputFormatters,
                         onSubmitted: (_) => _saveAmount(),
                         style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w600).merge(numStyle),
                         decoration: plainInput.copyWith(hintText: '3000'),

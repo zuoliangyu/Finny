@@ -10,6 +10,8 @@ import 'package:finny/data/repository.dart';
 import 'package:finny/services/settings_store.dart';
 import 'package:finny/state/app_state.dart';
 import 'package:finny/ui/entry/entry_sheet.dart';
+import 'package:finny/ui/search/search_page.dart';
+import 'package:finny/ui/theme/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -70,6 +72,42 @@ void main() {
     expect(rows.fold<int>(0, (sum, t) => sum + t.amount),
         trend.categoryChanges.firstWhere((c) => c.categoryId == food).current);
     state.dispose();
+  });
+
+  testWidgets('搜索停顿后才刷新结果，连续输入不会每字查一次', (tester) async {
+    final db = await FinnyDatabase.open(databaseFactoryFfiNoIsolate, inMemoryDatabasePath);
+    final widgetRepo = Repository(db);
+    final foodId = (await widgetRepo.categories()).firstWhere((c) => c.name == '餐饮').id;
+    for (final (note, amount) in [('地铁', 400), ('午饭', 3500)]) {
+      await widgetRepo.saveTxn(TxnDraft(
+        time: _now,
+        note: note,
+        amount: amount,
+        categoryId: foodId,
+        classSource: ClassSource.manual,
+      ));
+    }
+    final state = AppState(repo: widgetRepo, settingsStore: MemorySettingsStore(), clock: () => _now);
+    await state.init();
+    await tester.pumpWidget(MaterialApp(theme: buildTheme(), home: SearchPage(state: state)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2 笔'), findsOneWidget);
+    expect(find.text('地铁'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '午');
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.textContaining('2 笔'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '午饭');
+    await tester.pump(const Duration(milliseconds: 100));
+    // 停笔还不到 180ms，仍是完整结果，上一次的待查已取消。
+    expect(find.textContaining('2 笔'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 笔'), findsOneWidget);
+    expect(find.text('地铁'), findsNothing);
+
+    state.dispose();
+    await db.close();
   });
 
   testWidgets('再记一笔保留内容，确认后才以当前时间新增手动记录', (tester) async {

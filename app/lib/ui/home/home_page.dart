@@ -155,7 +155,10 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _wide(Widget budget) => Narrow(
+  Widget _wide(Widget budget) {
+    final items = _recordItems();
+    final header = <Widget>[_recordsHeader(), if (state.txns.isEmpty) _emptyRecords(wide: true)];
+    return Narrow(
         maxWidth: 1200,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(28, 14, 28, 0),
@@ -180,31 +183,41 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(width: 32),
                 Expanded(
                   flex: 5,
-                  child: ListView(
+                  child: ListView.custom(
                     padding: const EdgeInsets.only(bottom: 24),
-                    children: [_recordsHeader(), ..._records(wide: true)],
+                    childrenDelegate: SliverChildBuilderDelegate(
+                      (context, i) =>
+                          i < header.length ? header[i] : _recordItem(items[i - header.length]),
+                      childCount: header.length + items.length,
+                    ),
                   ),
                 ),
               ]),
             ),
           ]),
-        ),
-      );
+        ));
+  }
 
   Widget _narrow(Widget budget) {
     final bg = context.colors.bg;
+    final items = _recordItems();
+    final header = <Widget>[
+      _header(wide: false),
+      const SizedBox(height: 8),
+      budget,
+      if (state.viewingCurrent) _subscriptions(),
+      _recordsHeader(),
+      if (state.txns.isEmpty) _emptyRecords(wide: false),
+    ];
     return Narrow(
       child: Stack(children: [
-        ListView(
+        ListView.custom(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 116),
-          children: [
-            _header(wide: false),
-            const SizedBox(height: 8),
-            budget,
-            if (state.viewingCurrent) _subscriptions(),
-            _recordsHeader(),
-            ..._records(wide: false),
-          ],
+          childrenDelegate: SliverChildBuilderDelegate(
+            (context, i) =>
+                i < header.length ? header[i] : _recordItem(items[i - header.length]),
+            childCount: header.length + items.length,
+          ),
         ),
         Positioned(
           left: 0, right: 0, bottom: 0, height: 100,
@@ -329,47 +342,54 @@ class _HomePageState extends State<HomePage> {
         ]),
       );
 
-  List<Widget> _records({required bool wide}) {
-    if (state.txns.isEmpty) {
-      return [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 48),
-          child: Column(children: [
-            Text(state.viewingCurrent ? '本月还没有记录' : '这个月没有记录',
-                style: TextStyle(fontSize: 14, color: context.colors.ink2)),
-            const SizedBox(height: 4),
-            if (state.viewingCurrent)
-              Text(wide ? '在左侧输入「午饭 35」试试' : '在下面输入「午饭 35」试试', style: context.caption),
-          ]),
-        ),
-      ];
-    }
+  /// 按天分组后的记录条目：日期小计在前，接着是当天各笔账单。
+  List<_RecordEntry> _recordItems() {
+    if (state.txns.isEmpty) return const [];
     final groups = <DateTime, List<Txn>>{};
     for (final t in state.txns) {
       groups.putIfAbsent(dateOnly(t.time), () => []).add(t);
     }
-    final today = dateOnly(state.clock());
     return [
       for (final MapEntry(key: day, value: txns) in groups.entries) ...[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
-          child: Row(children: [
-            Expanded(child: Text(_dayLabel(day, today), style: context.caption)),
-            Text(formatMoney(txns.fold(0, (sum, t) => sum + t.amount)), style: context.caption.merge(numStyle)),
-          ]),
-        ),
-        const Divider(),
-        const SizedBox(height: 4),
-        for (final t in txns)
-          TxnRow(
-            txn: t,
-            category: state.categoryById(t.categoryId),
-            onTap: () => openEntry(context, state, existing: t, inPeriod: true),
-          ),
-        const SizedBox(height: 6),
+        _DayEntry(day, txns.fold<int>(0, (sum, t) => sum + t.amount)),
+        for (final (i, t) in txns.indexed) _TxnEntry(t, last: i == txns.length - 1),
       ],
     ];
   }
+
+  /// 列表只按需构建可见的行，月份里笔数多时不用一次建完所有记录。
+  Widget _recordItem(_RecordEntry item) => switch (item) {
+        _DayEntry(:final day, :final total) => Column(children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 10, 8, 6),
+              child: Row(children: [
+                Expanded(child: Text(_dayLabel(day, dateOnly(state.clock())), style: context.caption)),
+                Text(formatMoney(total), style: context.caption.merge(numStyle)),
+              ]),
+            ),
+            const Divider(),
+            const SizedBox(height: 4),
+          ]),
+        _TxnEntry(:final txn, :final last) => Padding(
+            padding: EdgeInsets.only(bottom: last ? 6 : 0),
+            child: TxnRow(
+              txn: txn,
+              category: state.categoryById(txn.categoryId),
+              onTap: () => openEntry(context, state, existing: txn, inPeriod: true),
+            ),
+          ),
+      };
+
+  Widget _emptyRecords({required bool wide}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48),
+        child: Column(children: [
+          Text(state.viewingCurrent ? '本月还没有记录' : '这个月没有记录',
+              style: TextStyle(fontSize: 14, color: context.colors.ink2)),
+          const SizedBox(height: 4),
+          if (state.viewingCurrent)
+            Text(wide ? '在左侧输入「午饭 35」试试' : '在下面输入「午饭 35」试试', style: context.caption),
+        ]),
+      );
 
   String _dayLabel(DateTime day, DateTime today) {
     final prefix = switch (daysBetween(day, today)) { 0 => '今天 · ', 1 => '昨天 · ', 2 => '前天 · ', _ => '' };
@@ -387,4 +407,21 @@ class _HomePageState extends State<HomePage> {
         onMonth: _pickPeriod,
         onSettings: () => _open(SettingsPage(state: state)),
       );
+}
+
+/// 首页记录列表的一项：某天的小计，或者当天的某一笔。
+sealed class _RecordEntry {
+  const _RecordEntry();
+}
+
+class _DayEntry extends _RecordEntry {
+  const _DayEntry(this.day, this.total);
+  final DateTime day;
+  final int total;
+}
+
+class _TxnEntry extends _RecordEntry {
+  const _TxnEntry(this.txn, {required this.last});
+  final Txn txn;
+  final bool last;
 }

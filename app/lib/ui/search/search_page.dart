@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +25,7 @@ class _SearchPageState extends State<SearchPage> {
   final _input = TextEditingController();
   bool _allTime = false, _byAmount = false;
   late Future<List<Txn>> _results;
+  Timer? _debounce;
 
   @override
   void initState() {
@@ -35,6 +37,7 @@ class _SearchPageState extends State<SearchPage> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     widget.state.removeListener(_refresh);
     _input.dispose();
     super.dispose();
@@ -49,9 +52,18 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  void _refresh() => setState(() {
-        _results = _search();
-      });
+  /// 输入法拼写阶段每个字母都会触发 onChanged，稍等一下再查库。
+  void _onChanged(String _) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 180), _refresh);
+  }
+
+  void _refresh() {
+    _debounce?.cancel();
+    setState(() {
+      _results = _search();
+    });
+  }
 
   void _setAllTime(bool value) {
     _allTime = value;
@@ -80,7 +92,7 @@ class _SearchPageState extends State<SearchPage> {
               TextField(
                 controller: _input,
                 autofocus: id == null,
-                onChanged: (_) => _refresh(),
+                onChanged: _onChanged,
                 decoration: InputDecoration(
                   hintText: id == null ? '搜索备注、金额或分类' : '搜索备注或金额',
                   prefixIcon: const Icon(Icons.search, size: 18),
